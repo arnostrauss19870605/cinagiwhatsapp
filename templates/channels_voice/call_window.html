@@ -201,6 +201,9 @@
 
 <script>
 function softphone() {
+  // Twilio's device and call, and the microphone meter, are kept out of the Alpine object on
+  // purpose: Alpine hands back reactive proxies, and Twilio's objects throw when used through one.
+  var live = {device: null, active: null, meter: null};
   var URLS = {
     token: "{% url 'voice:token' call.pk %}", state: "{% url 'voice:state' call.pk %}",
     note: "{% url 'voice:note' call.pk %}", wrapUp: "{% url 'voice:wrap_up' call.pk %}",
@@ -242,7 +245,7 @@ function softphone() {
     mic: 'unknown', checked: stored('voice.soundcheck') === '1', heard: false, level: 0,
     mics: [], speakers: [], micId: stored('voice.mic'), speakerId: stored('voice.speaker'),
     canPickSpeaker: 'setSinkId' in HTMLMediaElement.prototype,
-    device: null, active: null, meter: null, ticker: null, poller: null,
+    ticker: null, poller: null,
 
     start: function () {
       var self = this;
@@ -255,7 +258,7 @@ function softphone() {
       this.lookAtMic();
       this.poll();
       window.addEventListener('beforeunload', function (event) {
-        if (self.active) { event.preventDefault(); event.returnValue = COPY.close; return COPY.close; }
+        if (live.active) { event.preventDefault(); event.returnValue = COPY.close; return COPY.close; }
       });
       window.addEventListener('keydown', function (event) {
         var typing = /^(TEXTAREA|INPUT|SELECT)$/.test(event.target.tagName);
@@ -310,7 +313,7 @@ function softphone() {
     listen: function () {
       // Opens the microphone for the level bar. The call itself opens its own.
       var self = this;
-      if (this.meter || this.active) { return Promise.resolve(true); }
+      if (live.meter || live.active) { return Promise.resolve(true); }
       var wanted = this.micId ? {deviceId: {exact: this.micId}} : true;
       return navigator.mediaDevices.getUserMedia({audio: wanted}).then(function (stream) {
         self.mic = 'ok';
@@ -325,7 +328,7 @@ function softphone() {
           self.level = Math.min(1, peak / 60);
           if (self.level > 0.25) { self.heard = true; }
         }, 120);
-        self.meter = {stream: stream, ctx: ctx, timer: timer};
+        live.meter = {stream: stream, ctx: ctx, timer: timer};
         return true;
       }).catch(function (error) {
         if (self.micId && error && error.name === 'OverconstrainedError') { self.micId = ''; store('voice.mic', ''); return self.listen(); }
@@ -334,11 +337,11 @@ function softphone() {
       });
     },
     stopListening: function () {
-      if (!this.meter) { return; }
-      clearInterval(this.meter.timer);
-      this.meter.stream.getTracks().forEach(function (t) { t.stop(); });
-      try { this.meter.ctx.close(); } catch (e) {}
-      this.meter = null; this.level = 0;
+      if (!live.meter) { return; }
+      clearInterval(live.meter.timer);
+      live.meter.stream.getTracks().forEach(function (t) { t.stop(); });
+      try { live.meter.ctx.close(); } catch (e) {}
+      live.meter = null; this.level = 0;
     },
     listDevices: function () {
       var self = this;
@@ -351,13 +354,13 @@ function softphone() {
     },
     chooseMic: function () {
       store('voice.mic', this.micId);
-      if (this.device && this.device.audio) { this.device.audio.setInputDevice(this.micId || 'default').catch(function () {}); }
+      if (live.device && live.device.audio) { live.device.audio.setInputDevice(this.micId || 'default').catch(function () {}); }
       else { this.stopListening(); this.listen(); }
     },
     chooseSpeaker: function () {
       store('voice.speaker', this.speakerId);
-      if (this.device && this.device.audio && this.device.audio.isOutputSelectionSupported) {
-        this.device.audio.speakerDevices.set(this.speakerId || 'default').catch(function () {});
+      if (live.device && live.device.audio && live.device.audio.isOutputSelectionSupported) {
+        live.device.audio.speakerDevices.set(this.speakerId || 'default').catch(function () {});
       }
     },
     testSound: function () {
@@ -385,21 +388,21 @@ function softphone() {
           self.trouble = (answer && answer.message) || COPY.notWorking;
           return;
         }
-        self.device = new Twilio.Device(answer.token, {logLevel: 'error'});
-        self.device.on('error', function (error) { self.failed(error); });
+        live.device = new Twilio.Device(answer.token, {logLevel: 'error'});
+        live.device.on('error', function (error) { self.failed(error); });
         var ready = Promise.resolve();
-        if (self.micId) { ready = self.device.audio.setInputDevice(self.micId).catch(function () {}); }
+        if (self.micId) { ready = live.device.audio.setInputDevice(self.micId).catch(function () {}); }
         return ready.then(function () {
-          if (self.speakerId && self.device.audio.isOutputSelectionSupported) {
-            self.device.audio.speakerDevices.set(self.speakerId).catch(function () {});
+          if (self.speakerId && live.device.audio.isOutputSelectionSupported) {
+            live.device.audio.speakerDevices.set(self.speakerId).catch(function () {});
           }
-          return self.device.connect({params: answer.params});
+          return live.device.connect({params: answer.params});
         }).then(function (active) { self.wire(active); });
       }).catch(function (error) { self.failed(error); });
     },
     wire: function (active) {
       var self = this;
-      this.active = active;
+      live.active = active;
       active.on('ringing', function () { if (self.stage === 'calling') { self.stage = 'ringing'; self.tell(); } });
       active.on('accept', function () {
         self.stage = 'connected'; self.seconds = 0; self.tell();
@@ -420,12 +423,12 @@ function softphone() {
       });
       active.on('warning-cleared', function () { self.quality = ''; });
     },
-    toggleMute: function () { if (this.active) { this.active.mute(!this.muted); } },
-    press: function (key) { if (this.active) { this.active.sendDigits(key); } },
+    toggleMute: function () { if (live.active) { live.active.mute(!this.muted); } },
+    press: function (key) { if (live.active) { live.active.sendDigits(key); } },
     hangUp: function () {
       this.hungUp = true;
-      if (this.active) { this.active.disconnect(); }
-      else if (this.device) { this.device.disconnectAll(); this.finish(); }
+      if (live.active) { live.active.disconnect(); }
+      else if (live.device) { live.device.disconnectAll(); this.finish(); }
       else { this.finish(); }
     },
     failed: function (error) {
@@ -441,8 +444,8 @@ function softphone() {
     finish: function () {
       if (this.stage === 'ended') { return; }
       clearInterval(this.ticker); this.ticker = null;
-      this.active = null; this.muted = false; this.keypad = false; this.quality = '';
-      if (this.device) { try { this.device.destroy(); } catch (e) {} this.device = null; }
+      live.active = null; this.muted = false; this.keypad = false; this.quality = '';
+      if (live.device) { try { live.device.destroy(); } catch (e) {} live.device = null; }
       this.stage = 'ended';
       document.title = 'Call ended · ' + NAME;
       this.poll(true);
