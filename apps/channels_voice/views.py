@@ -109,19 +109,25 @@ def channel_check(request, pk):
         flash.error(request, "Still needed before we can check: " + ", ".join(channel.missing) + ".")
         return redirect("voice:channel_edit", pk=pk)
     try:
-        account = channel.client().fetch_account()
+        owned = channel.client().owns_number()
     except VoiceTransportError as exc:
         channel.status, channel.status_detail = VoiceChannel.Status.ERROR, exc.friendly[:255]
         channel.save(update_fields=["status", "status_detail", "updated_at"])
         audit("voice_channel.check_failed", request=request, target=channel, error=str(exc)[:200])
         flash.error(request, exc.friendly)
         return redirect("voice:channel_edit", pk=pk)
+    if not owned:
+        detail = f"Twilio accepted the key, but {channel.phone_number} is not a number on that account."
+        channel.status, channel.status_detail = VoiceChannel.Status.ERROR, detail
+        channel.save(update_fields=["status", "status_detail", "updated_at"])
+        audit("voice_channel.check_failed", request=request, target=channel, error="number not on account")
+        flash.error(request, detail)
+        return redirect("voice:channel_edit", pk=pk)
     channel.status, channel.status_detail = VoiceChannel.Status.CONNECTED, ""
     channel.last_verified_at = timezone.now()
     channel.save(update_fields=["status", "status_detail", "last_verified_at", "updated_at"])
     audit("voice_channel.checked", request=request, target=channel)
-    name = account.get("friendly_name") or "your account"
-    flash.success(request, f"Connected. Twilio recognised the key for \"{name}\".")
+    flash.success(request, f"Connected. Twilio accepted the key and {channel.phone_number} is on the account.")
     return redirect("voice:channel_edit", pk=pk)
 
 

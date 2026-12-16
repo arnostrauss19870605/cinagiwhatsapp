@@ -193,9 +193,13 @@ class TwilioVoice:
         except ValueError:
             return {}
 
-    def fetch_account(self):
-        """Proves the account SID and API key work together."""
-        return self._json("GET", "")
+    def owns_number(self):
+        """Proves the account SID and API key work together, and says whether the number is on
+        this account. A Standard key may not read the account record itself, so we ask for the
+        number instead."""
+        found = self._json("GET", "IncomingPhoneNumbers.json",
+                           params={"PhoneNumber": self.channel.phone_number, "PageSize": 1})
+        return bool(found.get("incoming_phone_numbers"))
 
     def fetch_call(self, call_sid):
         return self._json("GET", f"Calls/{call_sid}.json")

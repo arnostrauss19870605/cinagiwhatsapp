@@ -862,6 +862,29 @@ class SettingsScreenTests(VoiceBase):
         self.assertNotIn("auth-token", page)
         self.assertIn(BASE + "/voice/twilio/voice/", page)
 
+    def check(self, status, body):
+        self.client.force_login(self.owner)
+        with mock.patch("requests.request") as request:
+            request.return_value = mock.Mock(status_code=status, json=lambda: body)
+            self.client.post(f"/voice/numbers/{self.channel.pk}/check/")
+        self.channel.refresh_from_db()
+        return request
+
+    def test_the_check_asks_for_the_number_which_a_standard_key_may_read(self):
+        request = self.check(200, {"incoming_phone_numbers": [{"sid": "PN1"}]})
+        self.assertTrue(request.call_args.args[1].endswith("/IncomingPhoneNumbers.json"))
+        self.assertEqual(request.call_args.kwargs["params"]["PhoneNumber"], "+27870000000")
+        self.assertEqual(self.channel.status, VoiceChannel.Status.CONNECTED)
+
+    def test_a_number_on_another_account_is_not_connected(self):
+        self.check(200, {"incoming_phone_numbers": []})
+        self.assertEqual(self.channel.status, VoiceChannel.Status.ERROR)
+        self.assertIn("not a number on that account", self.channel.status_detail)
+
+    def test_a_refused_key_is_not_connected(self):
+        self.check(401, {})
+        self.assertEqual(self.channel.status, VoiceChannel.Status.ERROR)
+
     def test_secrets_are_encrypted_in_the_database(self):
         from django.db import connection
 
