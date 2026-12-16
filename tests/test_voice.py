@@ -944,3 +944,24 @@ class SummaryKeyTests(VoiceBase):
         with self.assertRaises(summary.SummaryError):
             summary.summarise(self.channel, "Agent: hello")
 
+
+class SpeechErrorTests(VoiceBase):
+    def refused(self, status, body=None):
+        import io
+
+        from apps.channels_voice import speech
+        self.channel.speech_key, self.channel.speech_region = "speech-key", "southafricanorth"
+        answer = mock.Mock(status_code=status, text="", json=lambda: body or {})
+        with mock.patch("apps.channels_voice.speech.requests.post", return_value=answer):
+            with self.assertRaises(speech.SpeechError) as caught:
+                speech.transcribe(self.channel, io.BytesIO(b"x"), "a.wav", "audio/wav")
+        return caught.exception.friendly
+
+    def test_a_region_without_this_service_is_named(self):
+        self.assertIn("southafricanorth", self.refused(404))
+
+    def test_azures_own_reason_is_passed_on(self):
+        friendly = self.refused(400, {"error": {"message": "The locale is not supported."}})
+        self.assertIn("400", friendly)
+        self.assertIn("The locale is not supported.", friendly)
+

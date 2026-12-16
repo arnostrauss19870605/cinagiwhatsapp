@@ -65,6 +65,8 @@ class VoiceChannelForm(forms.ModelForm):
             "summary_api_key": "Claude API key (for summaries)",
         }
         help_texts = {
+            "speech_region": "The region of your Azure Speech resource, e.g. uksouth. It must be a region that offers "
+                             "fast transcription; southafricanorth does not.",
             "phone_number": "Your Twilio number, e.g. +27600180545.",
             "twilio_account_sid": "Twilio console home page. Starts with AC.",
             "api_key_sid": "Twilio: Account > API keys & tokens > Create API key (Standard). Starts with SK.",

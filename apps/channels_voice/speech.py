@@ -39,16 +39,33 @@ def transcribe(channel, audio_file, filename, mime):
             timeout=TIMEOUT,
         )
     except requests.RequestException as exc:
-        raise SpeechError(f"azure unreachable: {exc.__class__.__name__}") from exc
+        raise SpeechError(f"azure unreachable: {exc.__class__.__name__}",
+                          f"We could not reach Azure Speech in \"{channel.speech_region}\". "
+                          "Check the region under Call settings.") from exc
     if response.status_code in (401, 403):
         raise SpeechError("azure refused the key", "Azure did not accept the speech key or region.")
+    if response.status_code == 404:
+        # Not every Azure region offers fast transcription, and that is the likeliest reason for a 404 here.
+        raise SpeechError("azure answered 404",
+                          f"Azure Speech in \"{channel.speech_region}\" does not seem to offer this kind of transcript. "
+                          "Use a Speech resource in a region that does, such as uksouth or westeurope.")
     if response.status_code >= 400:
-        raise SpeechError(f"azure answered {response.status_code}")
+        raise SpeechError(f"azure answered {response.status_code}: {response.text[:300]}",
+                          f"Azure Speech refused the recording ({response.status_code}){_reason(response)}")
     try:
         data = response.json()
     except ValueError as exc:
         raise SpeechError("azure answer was not JSON") from exc
     return shape(data, channel.agent_channel)
+
+
+def _reason(response):
+    try:
+        message = (response.json().get("error") or {}).get("message") or response.json().get("message") or ""
+    except (ValueError, AttributeError):
+        message = ""
+    message = str(message).strip()
+    return f": {message[:150]}" if message else "."
 
 
 def shape(data, agent_channel=0):
