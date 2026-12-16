@@ -56,6 +56,7 @@ apps/core/       audit log, UI copy, feature toggles, scoping, encrypted fields,
 apps/accounts/   custom User
 apps/workspaces/ Workspace, membership/roles, business hours, holidays, switcher middleware
 apps/channels_wa/WhatsAppChannel, Meta transport, webhook, inbound/outbound, receipts, tasks
+apps/channels_voice/ outgoing phone calls: VoiceChannel, Call, recordings, transcripts, the call window
 apps/contacts/   Contact, external refs (the Xealth seam), consent
 apps/inbox/      Conversation, Message, notes, tags, assignment log, consumers, the inbox UI
 apps/agents/     AgentProfile, teams, skills, the allocation algorithm
@@ -90,6 +91,25 @@ run that or expect the server to hit "permission denied".
   Manager. Either way `MessageTemplate` holds what Meta approved, in Meta's positional form, and its
   status follows Meta through the status webhook with the 10-minute poll as backup. An approved
   template is never edited in place: a change is a new version with a new name.
+
+## Phone calls (`apps/channels_voice`, spec in `docs/VOICE_SPEC.md`)
+
+The same rules, applied to Twilio:
+
+- **Outgoing only.** Someone who phones the number hears a message; nothing ever rings a browser.
+  The access token carries no incoming grant. Do not add one.
+- **One transport class**: `apps/channels_voice/transport/twilio_voice.py` is the only code that
+  talks to api.twilio.com, and the comms guard is checked inside `dial_twiml`.
+- **The number dialled comes from the `Call` row**, never from anything the browser or Twilio's
+  request carries. That is the guard against someone using our account to phone anywhere.
+- **Twilio's copy of a recording is deleted last**: download, check, store, read back, record the
+  checksum, and only then delete. `recordings.fetch_and_store` owns that order.
+- **Recordings live under `media/calls/`**, which nginx answers with 404. They are played through
+  `voice:recording`, which checks the person and writes an audit row.
+- **Kept for five years** (`Call.delete_after`), unless `on_hold`. The daily purge removes the
+  recording, transcript, note and number and keeps the fact of the call.
+- A transcript is something a stranger said. It reaches Claude only as quoted material to summarise,
+  with no tools.
 
 ## Not built yet (by design)
 

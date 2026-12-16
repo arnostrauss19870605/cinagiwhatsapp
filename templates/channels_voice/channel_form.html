@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block title %}Phone number for calls{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-3xl">
+  <h1 class="text-2xl font-semibold">{% if channel %}{{ channel.display_name }}{% else %}Add a phone number for calls{% endif %}</h1>
+  <p class="mt-1 text-sm text-slate-500">Calls only go out from this number. Someone who phones it hears a short message; it never rings your team.</p>
+
+  {% if channel %}
+    <div class="mt-5 grid gap-3 sm:grid-cols-2">
+      <div class="rounded-2xl border border-slate-200 bg-white p-4">
+        <p class="text-xs font-semibold uppercase tracking-wide text-slate-400">Connection</p>
+        {% if channel.missing %}
+          <p class="mt-1 text-sm text-amber-800">Not ready yet. Still needed: {{ channel.missing|join:", " }}.</p>
+        {% elif channel.status == 'connected' %}
+          <p class="mt-1 text-sm text-emerald-700">Connected. Last checked {{ channel.last_verified_at|date:"j M H:i" }}.</p>
+        {% elif channel.status == 'error' %}
+          <p class="mt-1 text-sm text-rose-700">{{ channel.status_detail }}</p>
+        {% else %}
+          <p class="mt-1 text-sm text-slate-600">The details are filled in. Press Check connection.</p>
+        {% endif %}
+        <form method="post" action="{% url 'voice:channel_check' channel.pk %}" class="mt-3">
+          {% csrf_token %}<button class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-50">Check connection</button>
+        </form>
+      </div>
+      <div class="rounded-2xl border border-slate-200 bg-white p-4">
+        <p class="text-xs font-semibold uppercase tracking-wide text-slate-400">Stored at Twilio</p>
+        {% with state=channel.twilio_state %}
+          <p class="mt-1 text-sm {% if state.0 == 'ok' %}text-emerald-700{% elif state.0 == 'warning' %}text-amber-800{% else %}text-slate-600{% endif %}">{{ state.1 }}</p>
+        {% endwith %}
+        <form method="post" action="{% url 'voice:channel_sweep' channel.pk %}" class="mt-3">
+          {% csrf_token %}<button class="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-50">Check now</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-5 text-sm text-sky-900">
+      <p class="font-medium">Paste these into Twilio</p>
+      <dl class="mt-2 space-y-2">
+        <div><dt class="text-xs font-semibold uppercase tracking-wide text-sky-700">TwiML app &rarr; Voice request URL (POST)</dt><dd class="break-all font-mono text-xs">{{ channel.url_voice }}</dd></div>
+        <div><dt class="text-xs font-semibold uppercase tracking-wide text-sky-700">TwiML app &rarr; Status callback URL (POST)</dt><dd class="break-all font-mono text-xs">{{ channel.url_status }}</dd></div>
+        <div><dt class="text-xs font-semibold uppercase tracking-wide text-sky-700">The phone number &rarr; "A call comes in" webhook (POST)</dt><dd class="break-all font-mono text-xs">{{ channel.url_callback }}</dd></div>
+      </dl>
+      <p class="mt-3 text-xs">Leave the number's messaging webhook empty. In Twilio, also switch on auto-recharge so calls do not stop when credit runs out.</p>
+    </div>
+  {% endif %}
+
+  <form method="post" enctype="multipart/form-data" class="voice-form mt-6 space-y-6">
+    {% csrf_token %}
+    {% for error in form.non_field_errors %}<p class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{{ error }}</p>{% endfor %}
+
+    <section class="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+      <h2 class="text-base font-semibold text-slate-900">The number</h2>
+      {% include "channels_voice/partials/field.html" with field=form.display_name %}
+      {% include "channels_voice/partials/field.html" with field=form.phone_number %}
+    </section>
+
+    <section class="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+      <h2 class="text-base font-semibold text-slate-900">Twilio details</h2>
+      <p class="text-sm text-slate-500">Secrets are stored encrypted and never shown again once saved.</p>
+      {% include "channels_voice/partials/field.html" with field=form.twilio_account_sid %}
+      {% include "channels_voice/partials/field.html" with field=form.api_key_sid %}
+      {% include "channels_voice/partials/field.html" with field=form.api_key_secret saved=form.stored.api_key_secret %}
+      {% include "channels_voice/partials/field.html" with field=form.auth_token saved=form.stored.auth_token %}
+      {% include "channels_voice/partials/field.html" with field=form.twiml_app_sid %}
+    </section>
+
+    <section class="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+      <h2 class="text-base font-semibold text-slate-900">Recording</h2>
+      {% include "channels_voice/partials/field.html" with field=form.record_calls %}
+      {% include "channels_voice/partials/field.html" with field=form.recording_notice_audio %}
+      {% include "channels_voice/partials/field.html" with field=form.recording_notice_text %}
+      {% include "channels_voice/partials/field.html" with field=form.say_voice %}
+    </section>
+
+    <section class="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+      <h2 class="text-base font-semibold text-slate-900">When someone phones this number</h2>
+      <p class="text-sm text-slate-500">We do not take incoming calls. The caller hears this message and the call ends. Their attempt is noted on their chat.</p>
+      {% include "channels_voice/partials/field.html" with field=form.callback_message_audio %}
+      {% include "channels_voice/partials/field.html" with field=form.callback_message_text %}
+      {% include "channels_voice/partials/field.html" with field=form.callback_whatsapp %}
+      {% include "channels_voice/partials/field.html" with field=form.callback_whatsapp_text %}
+      {% include "channels_voice/partials/field.html" with field=form.callback_template %}
+    </section>
+
+    <section class="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+      <h2 class="text-base font-semibold text-slate-900">WhatsApp messages that go with a call</h2>
+      <p class="text-sm text-slate-500">Sent as ordinary text while the chat is open. After 24 quiet hours WhatsApp only allows an approved template, so choose one for each if you want them to work then too.</p>
+      {% include "channels_voice/partials/field.html" with field=form.heads_up_text %}
+      {% include "channels_voice/partials/field.html" with field=form.heads_up_template %}
+      {% include "channels_voice/partials/field.html" with field=form.missed_call_text %}
+      {% include "channels_voice/partials/field.html" with field=form.missed_call_template %}
+    </section>
+
+    <section class="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+      <h2 class="text-base font-semibold text-slate-900">Keeping calls, and limits</h2>
+      {% include "channels_voice/partials/field.html" with field=form.retention_years %}
+      {% include "channels_voice/partials/field.html" with field=form.agents_hear_own_calls %}
+      {% include "channels_voice/partials/field.html" with field=form.daily_call_cap %}
+      {% include "channels_voice/partials/field.html" with field=form.ring_seconds %}
+      {% include "channels_voice/partials/field.html" with field=form.max_call_minutes %}
+    </section>
+
+    <section class="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+      <h2 class="text-base font-semibold text-slate-900">Transcripts and summaries</h2>
+      {% include "channels_voice/partials/field.html" with field=form.transcribe_calls %}
+      {% include "channels_voice/partials/field.html" with field=form.speech_region %}
+      {% include "channels_voice/partials/field.html" with field=form.speech_key saved=form.stored.speech_key %}
+      {% include "channels_voice/partials/field.html" with field=form.speech_locales %}
+      {% include "channels_voice/partials/field.html" with field=form.agent_channel %}
+      {% include "channels_voice/partials/field.html" with field=form.summarise_calls %}
+      {% include "channels_voice/partials/field.html" with field=form.summary_api_key saved=form.stored.summary_api_key %}
+    </section>
+
+    <div class="flex gap-2">
+      <button class="rounded-lg accent px-4 py-2 text-sm font-medium text-white">Save</button>
+      <a href="{% url 'voice:calls' %}" class="rounded-lg border border-slate-300 px-4 py-2 text-sm">Cancel</a>
+    </div>
+  </form>
+
+  {% if channel %}
+    <section class="mt-6 rounded-2xl border border-slate-200 bg-white p-6">
+      <h2 class="text-base font-semibold text-slate-900">Tell another system about calls</h2>
+      <p class="mt-1 text-sm text-slate-500">When a call ends or its transcript is ready, we send that system a short signed message. It then asks the API for the details.</p>
+      {% if new_secret %}
+        <div class="mt-4 rounded-xl border border-[#76BD4C] bg-[#76BD4C]/10 p-4">
+          <p class="text-sm font-semibold text-[#3d7a1e]">Signing secret for {{ new_secret.name }}. Copy it now: it is shown only once.</p>
+          <code class="mt-2 block break-all rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-slate-200">{{ new_secret.secret }}</code>
+        </div>
+      {% endif %}
+      <ul class="mt-4 divide-y divide-slate-100 text-sm">
+        {% for subscription in subscriptions %}
+          <li class="flex items-center justify-between gap-3 py-2.5">
+            <div class="min-w-0">
+              <p class="font-medium">{{ subscription.name }}</p>
+              <p class="truncate text-xs text-slate-500">{{ subscription.url }}</p>
+              {% if subscription.last_error %}<p class="text-xs text-rose-600">Last problem: {{ subscription.last_error }}</p>
+              {% elif subscription.last_success_at %}<p class="text-xs text-emerald-700">Last delivered {{ subscription.last_success_at|timesince }} ago</p>{% endif %}
+            </div>
+            <form method="post" action="{% url 'voice:subscription_delete' subscription.pk %}" onsubmit="return confirm('Stop telling this system about calls?');">
+              {% csrf_token %}<button class="text-xs text-slate-400 hover:text-rose-600">Remove</button>
+            </form>
+          </li>
+        {% empty %}
+          <li class="py-2.5 text-slate-500">No system is being told yet.</li>
+        {% endfor %}
+      </ul>
+      <form method="post" action="{% url 'voice:subscription_add' channel.pk %}" class="voice-form mt-4 grid gap-3 sm:grid-cols-[1fr_2fr_auto] sm:items-end">
+        {% csrf_token %}
+        <label class="block text-sm font-medium text-slate-700">Which system?{{ subscription_form.name }}</label>
+        <label class="block text-sm font-medium text-slate-700">Its web address (https){{ subscription_form.url }}</label>
+        <button class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50">Add</button>
+      </form>
+    </section>
+  {% endif %}
+</div>
+<style>
+  .voice-form input[type=text], .voice-form input[type=number], .voice-form input[type=password], .voice-form input[type=url],
+  .voice-form select, .voice-form textarea { width:100%; border:1px solid #cbd5e1; border-radius:.5rem; padding:.5rem .75rem; margin-top:.25rem }
+  .voice-form input[type=checkbox] { height:1rem; width:1rem }
+</style>
+{% endblock %}

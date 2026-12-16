@@ -34,7 +34,8 @@
           {% for key in keys %}
             <tr class="{% if not key.is_active %}text-slate-400{% endif %}">
               <td class="px-6 py-3.5"><p class="font-medium">{{ key.name }}</p>
-                <p class="font-mono text-xs text-slate-500">{{ key.prefix }}…{% if not key.is_active %} · revoked {{ key.revoked_at|date:"j M Y" }}{% endif %}</p></td>
+                <p class="font-mono text-xs text-slate-500">{{ key.prefix }}…{% if not key.is_active %} · revoked {{ key.revoked_at|date:"j M Y" }}{% endif %}</p>
+                {% if key.can_place_calls %}<p class="text-xs text-slate-500">May place phone calls{% if key.can_fetch_recordings %} and fetch recordings{% endif %}{% if key.origins %} · opened from {{ key.origins|join:", " }}{% endif %}</p>{% endif %}</td>
               <td class="px-6 py-3.5 text-slate-500">{% if key.last_used_at %}{{ key.last_used_at|timesince }} ago{% else %}never{% endif %}</td>
               <td class="px-6 py-3.5 text-right">
                 {% if key.is_active %}
@@ -84,6 +85,32 @@
         <li>A message sent here stops any workflow menu running in that chat, and when the person replies they go to the team, not the greeting menu.</li>
       </ul>
     </div>
+
+    {% if voice_has_number %}
+    <div class="rounded-2xl bg-white p-6 text-sm text-slate-700 shadow-sm ring-1 ring-slate-200">
+      <h2 class="text-base font-semibold text-slate-900">Phone calls from another system</h2>
+      <p class="mt-2">A key that may place calls asks for one, gets the address of a call window, and opens it for the staff member. The call is made and recorded here; your system never handles the phone number in the browser.</p>
+
+      <p class="mt-4 font-semibold">Ask for a call</p>
+      <pre class="mt-1 overflow-x-auto rounded-xl bg-slate-900 p-4 text-xs text-slate-100">curl -X POST '{{ voice_url }}calls' \
+  -H 'Authorization: Bearer &lt;key&gt;' -H 'Content-Type: application/json' \
+  -d '{"to": "phone:+27821234567", "agent_email": "michelle@example.com",
+       "context": {"system": "claims", "ref": "claim:1511", "label": "CG8073",
+                   "url": "https://claims.example.com/manage/1511"}}'
+→ {"call_id": "…", "call_url": "https://…/voice/call/…/", "expires_at": "…", "window_name": "cinagi-call"}</pre>
+      <p class="mt-2 text-xs text-slate-600">Open <code>call_url</code> in a window named <code>cinagi-call</code> within two minutes; it works once. The simplest way is a form on your page with <code>target="cinagi-call"</code> whose handler calls this API and redirects to <code>call_url</code>.</p>
+
+      <ul class="mt-4 list-disc space-y-1 pl-5 text-xs text-slate-600">
+        <li><code>GET {{ voice_url }}calls/&lt;call_id&gt;</code> how the call went: status, times, outcome, note, summary.</li>
+        <li><code>GET {{ voice_url }}calls?system=claims&amp;ref=claim:1511</code> every call for one of your records.</li>
+        <li><code>GET {{ voice_url }}calls/&lt;call_id&gt;/transcript</code> what was said, by speaker.</li>
+        <li><code>GET {{ voice_url }}calls/&lt;call_id&gt;/recording</code> the audio, only for keys allowed to fetch recordings.</li>
+        <li>The staff member needs a login here with the same email address, and the right to make phone calls.</li>
+        <li>Answers: 201 ready to open · 400 something in the request is wrong · 403 the key or person may not call · 409 the person is already on a call, or calls are not set up · 422 this server is in test mode · 429 daily limit reached. The <code>message</code> can be shown to the staff member as it is.</li>
+        <li>To be told when a call ends or a transcript is ready, add your address under Call settings. The message is signed in <code>X-Cinagi-Signature</code> (HMAC-SHA256 of the body with your signing secret) and carries only the call id and your <code>context</code>: fetch the details here.</li>
+      </ul>
+    </div>
+    {% endif %}
   </div>
 
   <div class="space-y-6">
@@ -93,6 +120,15 @@
       <label class="mt-4 block text-sm font-medium text-slate-700">Who will use it
         <input name="name" required maxlength="120" placeholder="e.g. BIMS policy system" class="mt-1.5 w-full rounded-xl border-slate-300 text-sm shadow-sm">
       </label>
+      {% if voice_has_number %}
+        <p class="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-400">Phone calls</p>
+        <label class="mt-2 flex items-start gap-2 text-sm text-slate-700"><input type="checkbox" name="can_place_calls" class="mt-0.5 h-4 w-4 rounded border-slate-300"> May place phone calls</label>
+        <label class="mt-2 flex items-start gap-2 text-sm text-slate-700"><input type="checkbox" name="can_fetch_recordings" class="mt-0.5 h-4 w-4 rounded border-slate-300"> May fetch recordings</label>
+        <label class="mt-3 block text-sm font-medium text-slate-700">Web address of the system that opens the call window
+          <textarea name="allowed_origins" rows="2" placeholder="https://claims.cinagi.co.za" class="mt-1.5 w-full rounded-xl border-slate-300 text-sm shadow-sm"></textarea>
+        </label>
+        <p class="mt-1 text-xs text-slate-500">One per line. Only these are told how a call is going. These choices cannot be changed later: make a new key instead.</p>
+      {% endif %}
       <button class="mt-4 w-full rounded-xl bg-[#0065A9] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#005490]">Make a key</button>
       <p class="mt-3 text-xs text-slate-500">One key per system, so one can be revoked without breaking the others.</p>
     </form>

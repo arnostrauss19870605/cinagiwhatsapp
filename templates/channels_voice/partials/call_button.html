@@ -1,0 +1,13 @@
+{# A real form that opens the call window. A second click brings the same window forward. #}
+<form method="post" action="{% url 'voice:start' %}" target="cinagi-call"
+      onsubmit="window.open('', 'cinagi-call', 'popup,width=400,height=760');">
+  {% csrf_token %}
+  {% if conversation_id %}<input type="hidden" name="conversation" value="{{ conversation_id }}">{% endif %}
+  {% if contact_id %}<input type="hidden" name="contact" value="{{ contact_id }}">{% endif %}
+  <button class="{{ css|default:'rounded-lg border border-slate-300 px-3 py-1.5 hover:bg-slate-50' }}" title="Phone this person">
+    <span class="inline-flex items-center gap-1.5">
+      <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 012-2h2.5a1 1 0 01.95.68l1.2 3.6a1 1 0 01-.27 1.05L8 9.7a12 12 0 006.3 6.3l1.37-1.38a1 1 0 011.05-.27l3.6 1.2a1 1 0 01.68.95V19a2 2 0 01-2 2h-1C9.7 21 3 14.3 3 6V5z"/></svg>
+      {{ label|default:"Call" }}
+    </span>
+  </button>
+</form>

@@ -1,0 +1,13 @@
+<div>
+  {% if field.field.widget.input_type == 'checkbox' %}
+    <label class="flex items-start gap-2.5 text-sm font-medium text-slate-700">
+      <span class="mt-0.5">{{ field }}</span><span>{{ field.label }}</span>
+    </label>
+  {% else %}
+    <label for="{{ field.id_for_label }}" class="block text-sm font-medium text-slate-700">{{ field.label }}</label>
+    <div class="mt-1">{{ field }}</div>
+  {% endif %}
+  {% if saved %}<p class="mt-1 text-xs font-medium text-emerald-700">&check; One is saved. Leave this empty to keep it.</p>{% endif %}
+  {% if field.help_text %}<p class="mt-1 text-xs text-slate-500">{{ field.help_text }}</p>{% endif %}
+  {% for error in field.errors %}<p class="mt-1 text-xs text-rose-600">{{ error }}</p>{% endfor %}
+</div>

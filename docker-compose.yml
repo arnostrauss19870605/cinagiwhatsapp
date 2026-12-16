@@ -65,7 +65,7 @@ services:
   worker:
     build: .
     image: cinagi-wa:latest
-    command: celery -A config worker -Q default,outbound,ai -l info --concurrency 2
+    command: celery -A config worker -Q default,outbound,ai,voice -l info --concurrency 2
     env_file: .env
     volumes:
       - .:/app

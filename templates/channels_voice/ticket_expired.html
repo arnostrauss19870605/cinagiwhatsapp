@@ -1,0 +1,19 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{ heading|default:"This call link has expired" }}</title>
+  {% if TAILWIND_CDN %}<script src="https://cdn.tailwindcss.com"></script>{% else %}<link rel="stylesheet" href="{% static 'css/app.css' %}">{% endif %}
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased">
+  <main class="mx-auto flex min-h-screen max-w-md flex-col justify-center p-6">
+    <div class="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-slate-200">
+      <h1 class="text-lg font-semibold text-slate-900">{{ heading|default:"This call link has expired" }}</h1>
+      <p class="mt-2 text-sm text-slate-600">{{ message|default:"A call link works once and only for two minutes. Close this window and press the Call button again." }}</p>
+      <button type="button" onclick="window.close()" class="mt-5 rounded-xl bg-slate-800 px-4 py-2 text-sm font-semibold text-white">Close</button>
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Phone number for calls{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <h1 class="text-2xl font-semibold">Phone number for calls</h1>
+  <a href="{% url 'voice:channel_new' %}" class="rounded-lg accent px-4 py-2 text-sm font-medium text-white">Add a number</a>
+</div>
+{% if channels %}
+  <div class="mt-6 space-y-3">
+    {% for channel in channels %}
+      <a href="{% url 'voice:channel_edit' channel.pk %}" class="block rounded-2xl border border-slate-200 bg-white p-5 hover:border-[#0065A9]">
+        <p class="font-medium text-slate-900">{{ channel.display_name }}</p>
+        <p class="text-sm text-slate-500">{{ channel.phone_number }} &middot; {{ channel.get_status_display }}</p>
+      </a>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="mt-6 rounded-2xl border-2 border-dashed border-slate-300 bg-white p-10 text-center">
+    <p class="text-lg font-medium text-slate-900">No phone number yet</p>
+    <p class="mx-auto mt-1 max-w-md text-sm text-slate-500">Add your Twilio number to phone people from the browser. Calls are recorded, kept here, and shown next to the person's WhatsApp chats.</p>
+  </div>
+{% endif %}
+{% endblock %}

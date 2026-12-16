@@ -197,6 +197,25 @@ the key cannot be used, which is the point.
 
 Media (customer attachments) lives in the `media_files` Docker volume; back that up too.
 
+### Call recordings
+
+Recordings are deleted from Twilio within minutes, so the copy under `media/calls/` in the
+`media_files` volume is the **only** copy, and it has to last five years. Before real calls are made:
+
+- Copy `media/calls/` off the server every night, encrypted, to storage in another place. Where that
+  is has not been decided yet; until it is, a lost disk is a lost recording.
+- Keep database dumps for as long as the recordings they describe. The 30-day `find ... -delete`
+  above is too short once calls are in use: keep monthly dumps for five years.
+- The monthly "Check that stored call recordings are still intact" job compares every file with the
+  checksum taken when it arrived and tells the owners if one is missing or changed.
+- nginx answers 404 for `/media/calls/`. Recordings are played through the app, which checks who is
+  asking. Do not remove that line.
+- The image now includes `ffmpeg` (recordings are compressed without loss) and the main worker also
+  takes the `voice` queue, so rebuild and restart after pulling:
+  `docker compose -f docker-compose.prod.yml up -d --build`, then
+  `docker compose -f docker-compose.prod.yml exec web python manage.py migrate` and
+  `docker compose -f docker-compose.prod.yml exec web python manage.py seed_schedules`.
+
 ---
 
 ## 8. Going live

@@ -53,7 +53,7 @@ services:
   worker:
     build: .
     image: cinagi-wa:latest
-    command: celery -A config worker -Q default,outbound,ai -l info --concurrency 4
+    command: celery -A config worker -Q default,outbound,ai,voice -l info --concurrency 4
     env_file: .env
     volumes: [media_files:/app/media]
     depends_on: [redis, postgres]

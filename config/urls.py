@@ -25,6 +25,8 @@ urlpatterns = [
     path("workflows/", include(("apps.workflows.urls", "workflows"), namespace="workflows")),
     path("integrations/", include(("apps.integrations.urls", "integrations"), namespace="integrations")),
     path("api/v2/", include(("apps.integrations.api_urls", "api"), namespace="api")),
+    path("voice/", include(("apps.channels_voice.urls", "voice"), namespace="voice")),
+    path("api/voice/v1/", include(("apps.channels_voice.api_urls", "voice_api"), namespace="voice_api")),
 ]
 
 if settings.DEBUG:

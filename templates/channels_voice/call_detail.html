@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}Call with {{ call.display_name }}{% endblock %}
+{% block content %}
+
+<nav class="text-sm text-slate-500">
+  <a href="{% url 'voice:calls' %}" class="hover:text-[#0065A9]">Phone calls</a>
+  <span class="mx-1.5">/</span>
+  <span class="text-slate-800">{{ call.display_name }}</span>
+</nav>
+
+<div class="mt-4 flex flex-wrap items-start justify-between gap-4">
+  <div>
+    <h1 class="text-2xl font-semibold tracking-tight text-slate-900">{{ call.display_name }}</h1>
+    <p class="num text-sm text-slate-500">{{ call.masked_number }}</p>
+    <p class="mt-1 text-sm text-slate-600">
+      {{ call.agent.display_name|default:"Someone" }} &middot; {{ call.queued_at|date:"l j F Y, H:i" }}
+      {% if call.context.label %}&middot;
+        {% if call.context.url %}<a href="{{ call.context.url }}" target="_blank" rel="noopener" class="text-[#0065A9] hover:underline">{{ call.context.label }} &nearr;</a>{% else %}{{ call.context.label }}{% endif %}
+      {% endif %}
+    </p>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    {% if call.conversation_id %}<a href="{% url 'inbox:conversation' call.conversation_id %}" class="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50">Open the chat</a>{% endif %}
+    {% if voice_can_call and call.contact_id and not call.purged_at %}
+      {% include "channels_voice/partials/call_button.html" with contact_id=call.contact_id label="Call again" css="rounded-xl bg-[#76BD4C] px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-[#68a843]" %}
+    {% endif %}
+  </div>
+</div>
+
+<div class="mt-8 grid gap-8 lg:grid-cols-3">
+  <div class="space-y-6 lg:col-span-2">
+
+    <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+      <h2 class="text-base font-semibold text-slate-900">Recording</h2>
+      {% if call.purged_at %}
+        <p class="mt-2 text-sm text-slate-500">The recording and transcript were deleted on {{ call.purged_at|date:"j F Y" }}, at the end of their keeping period.</p>
+      {% elif not may_listen %}
+        <p class="mt-2 text-sm text-slate-500">You do not have permission to listen to this call.</p>
+      {% elif recording %}
+        <audio id="player" controls preload="metadata" class="mt-3 w-full" src="{% url 'voice:recording' call.pk %}"></audio>
+        <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          <span>Speed</span>
+          <button type="button" onclick="document.getElementById('player').playbackRate=1" class="rounded border border-slate-300 px-2 py-0.5 hover:bg-slate-50">1&times;</button>
+          <button type="button" onclick="document.getElementById('player').playbackRate=1.5" class="rounded border border-slate-300 px-2 py-0.5 hover:bg-slate-50">1.5&times;</button>
+          <button type="button" onclick="document.getElementById('player').playbackRate=2" class="rounded border border-slate-300 px-2 py-0.5 hover:bg-slate-50">2&times;</button>
+          {% if may_supervise %}<a href="{% url 'voice:recording' call.pk %}?download=1" class="ml-auto text-[#0065A9] hover:underline">Download (this is written to the audit log)</a>{% endif %}
+        </div>
+      {% elif call.was_answered and call.channel.record_calls %}
+        <p class="mt-2 text-sm text-slate-500">The recording is on its way. It usually arrives a few minutes after the call.</p>
+      {% elif call.was_answered %}
+        <p class="mt-2 text-sm text-slate-500">This call was not recorded.</p>
+      {% else %}
+        <p class="mt-2 text-sm text-slate-500">The call was not answered, so there is nothing to play.</p>
+      {% endif %}
+    </div>
+
+    {% if may_listen and not call.purged_at %}
+      <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+        <div class="flex items-center justify-between gap-3">
+          <h2 class="text-base font-semibold text-slate-900">What was said</h2>
+          {% if recording and can_transcribe %}
+            <form method="post" action="{% url 'voice:call_transcribe' call.pk %}">
+              {% csrf_token %}<button class="text-xs text-[#0065A9] hover:underline">{% if transcript %}Write it again{% else %}Write the transcript{% endif %}</button>
+            </form>
+          {% endif %}
+        </div>
+        {% if transcript and transcript.state == 'done' %}
+          {% if transcript.summary %}
+            <div class="mt-3 rounded-xl bg-sky-50 px-4 py-3 text-sm text-sky-900">
+              <p class="text-xs font-semibold uppercase tracking-wide text-sky-700">Summary (written by AI)</p>
+              <p class="mt-1 whitespace-pre-wrap">{{ transcript.summary }}</p>
+            </div>
+          {% endif %}
+          <p class="mt-3 text-xs text-slate-500">The transcript is made by a computer and can contain mistakes. The recording is the record. Click a line to hear that moment.</p>
+          <div class="mt-3 max-h-[32rem] space-y-2 overflow-y-auto">
+            {% for segment in transcript.segments %}
+              <div class="flex {% if segment.speaker == 'agent' %}justify-end{% else %}justify-start{% endif %}">
+                <button type="button" data-seek="{{ segment.start|stringformat:'.2f' }}"
+                        class="max-w-[80%] rounded-2xl px-3.5 py-2 text-left text-sm shadow-sm hover:ring-2 hover:ring-[#0065A9]/40
+                               {% if segment.speaker == 'agent' %}rounded-tr-sm bg-[#E5F1F9] text-slate-900{% else %}rounded-tl-sm bg-slate-100 text-slate-800{% endif %}">
+                  <span class="block text-[11px] font-semibold uppercase tracking-wide text-slate-500">{% if segment.speaker == 'agent' %}{{ call.agent.first_name|default:"Agent" }}{% else %}Member{% endif %} &middot; {{ segment.start|floatformat:0 }}s</span>
+                  {{ segment.text }}
+                </button>
+              </div>
+            {% empty %}
+              <p class="text-sm text-slate-500">Nothing was picked up. The call may have been silent.</p>
+            {% endfor %}
+          </div>
+        {% elif transcript and transcript.state == 'pending' %}
+          <p class="mt-2 text-sm text-slate-500">The transcript is being written. Refresh in a minute.</p>
+        {% elif transcript and transcript.state == 'failed' %}
+          <p class="mt-2 text-sm text-rose-700">{{ transcript.error|default:"The transcript could not be written." }}</p>
+        {% elif not can_transcribe %}
+          <p class="mt-2 text-sm text-slate-500">Transcription is not set up yet.</p>
+        {% else %}
+          <p class="mt-2 text-sm text-slate-500">No transcript yet.</p>
+        {% endif %}
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="space-y-6">
+    <div class="rounded-2xl bg-white p-6 text-sm shadow-sm ring-1 ring-slate-200">
+      <h2 class="text-base font-semibold text-slate-900">How it went</h2>
+      <dl class="mt-3 space-y-2">
+        <div class="flex justify-between gap-3"><dt class="text-slate-500">Result</dt><dd class="font-medium">{{ call.result_label }}</dd></div>
+        {% if call.status_detail %}<div class="flex justify-between gap-3"><dt class="text-slate-500">Detail</dt><dd class="text-right">{{ call.status_detail }}</dd></div>{% endif %}
+        <div class="flex justify-between gap-3"><dt class="text-slate-500">Answered</dt><dd>{% if call.answered_at %}{{ call.answered_at|date:"H:i:s" }}{% else %}No{% endif %}</dd></div>
+        <div class="flex justify-between gap-3"><dt class="text-slate-500">Length</dt><dd class="num">{{ call.duration_label }}</dd></div>
+        <div class="flex justify-between gap-3"><dt class="text-slate-500">Kept until</dt><dd>{% if call.on_hold %}Until released{% elif call.delete_after %}{{ call.delete_after|date:"j M Y" }}{% else %}—{% endif %}</dd></div>
+        <div class="flex justify-between gap-3"><dt class="text-slate-500">Deleted at Twilio</dt><dd>{% if call.twilio_deleted_at %}{{ call.twilio_deleted_at|date:"j M H:i" }}{% elif call.is_ended %}Not yet{% else %}—{% endif %}</dd></div>
+      </dl>
+    </div>
+
+    {% if not call.purged_at %}
+      <form method="post" action="{% url 'voice:call_update' call.pk %}" class="rounded-2xl bg-white p-6 text-sm shadow-sm ring-1 ring-slate-200">
+        {% csrf_token %}
+        <h2 class="text-base font-semibold text-slate-900">Outcome and note</h2>
+        <select name="outcome" class="mt-3 w-full rounded-lg border border-slate-300 px-2 py-1.5">
+          <option value="">{{ call.result_label }}</option>
+          {% for value, label in outcome_choices %}<option value="{{ value }}" {% if call.outcome == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <textarea name="note" rows="5" class="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2" placeholder="Note about this call">{{ call.note }}</textarea>
+        <button class="mt-3 rounded-lg border border-slate-300 px-4 py-2 font-medium hover:bg-slate-50">Save</button>
+      </form>
+    {% endif %}
+
+    {% if may_supervise and not call.purged_at %}
+      <form method="post" action="{% url 'voice:call_hold' call.pk %}" class="rounded-2xl bg-white p-6 text-sm shadow-sm ring-1 ring-slate-200">
+        {% csrf_token %}
+        <h2 class="text-base font-semibold text-slate-900">Dispute or complaint?</h2>
+        <p class="mt-1 text-xs text-slate-500">{% if call.on_hold %}This call is being kept past its normal period.{% else %}Keep this call past its normal period until someone releases it.{% endif %}</p>
+        <button class="mt-3 rounded-lg border border-slate-300 px-4 py-2 font-medium hover:bg-slate-50">{% if call.on_hold %}Release it{% else %}Keep this call{% endif %}</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  // Clicking a line of the transcript plays the recording from that moment.
+  document.querySelectorAll('[data-seek]').forEach(function (line) {
+    line.addEventListener('click', function () {
+      var player = document.getElementById('player');
+      if (!player) { return; }
+      player.currentTime = parseFloat(line.dataset.seek) || 0;
+      player.play();
+    });
+  });
+</script>
+{% endblock %}

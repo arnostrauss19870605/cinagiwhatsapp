@@ -61,4 +61,34 @@ class Command(BaseCommand):
                 "queue": "default",
             },
         )
+        early_morning, _ = CrontabSchedule.objects.get_or_create(
+            minute="45", hour="3", day_of_week="*", day_of_month="*", month_of_year="*"
+        )
+        monthly, _ = CrontabSchedule.objects.get_or_create(
+            minute="30", hour="4", day_of_week="*", day_of_month="1", month_of_year="*"
+        )
+        PeriodicTask.objects.update_or_create(
+            name="Bring call recordings home and empty Twilio",
+            defaults={
+                "interval": every_ten_minutes,
+                "task": "apps.channels_voice.tasks.sweep_twilio",
+                "queue": "voice",
+            },
+        )
+        PeriodicTask.objects.update_or_create(
+            name="Delete call recordings that have reached the end of their keeping period",
+            defaults={
+                "crontab": early_morning,
+                "task": "apps.channels_voice.tasks.purge_expired_calls",
+                "queue": "voice",
+            },
+        )
+        PeriodicTask.objects.update_or_create(
+            name="Check that stored call recordings are still intact",
+            defaults={
+                "crontab": monthly,
+                "task": "apps.channels_voice.tasks.verify_recordings",
+                "queue": "voice",
+            },
+        )
         self.stdout.write(self.style.SUCCESS("Scheduled jobs are set up."))

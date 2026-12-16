@@ -133,9 +133,18 @@ class WorkspaceMembership(TimeStampedModel):
         default=False, help_text="May change working hours and holidays."
     )
 
+    can_make_calls = models.BooleanField(
+        default=False, help_text="May phone people from this workspace's number."
+    )
+    can_listen_to_calls = models.BooleanField(
+        default=False, help_text="May play back anyone's recorded calls, not only their own."
+    )
+
     RIGHTS = [
         ("can_send_bulk", "Send bulk messages"),
         ("can_edit_hours", "Change working hours and holidays"),
+        ("can_make_calls", "Make phone calls"),
+        ("can_listen_to_calls", "Listen to everyone's recorded calls"),
     ]
 
     class Meta:
@@ -169,6 +178,21 @@ class WorkspaceMembership(TimeStampedModel):
     @property
     def may_edit_hours(self):
         return self.is_owner or self.can_edit_hours
+
+    @property
+    def may_make_calls(self):
+        return self.is_owner or self.can_make_calls
+
+    @property
+    def may_listen_to_calls(self):
+        return self.is_owner or self.can_listen_to_calls
+
+    @property
+    def rights_summary(self):
+        """Short labels for the rights this person holds, for lists."""
+        short = {"can_send_bulk": "Bulk send", "can_edit_hours": "Hours",
+                 "can_make_calls": "Calls", "can_listen_to_calls": "Listen to calls"}
+        return [short[field] for field, _ in self.RIGHTS if getattr(self, field)]
 
 
 class BusinessHours(models.Model):

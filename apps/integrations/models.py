@@ -31,6 +31,17 @@ class ApiKey(WorkspaceScopedModel, TimeStampedModel):
     )
     last_used_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
+    can_place_calls = models.BooleanField(
+        default=False, help_text="May ask for a phone call to be placed from this workspace."
+    )
+    can_fetch_recordings = models.BooleanField(
+        default=False, help_text="May download the audio of recorded calls."
+    )
+    allowed_origins = models.TextField(
+        blank=True,
+        help_text="Web addresses of the system that opens the call window, one per line, "
+                  "e.g. https://claims.cinagi.co.za. Only these are told how a call is going.",
+    )
 
     class Meta:
         ordering = ("-created_at",)
@@ -41,6 +52,10 @@ class ApiKey(WorkspaceScopedModel, TimeStampedModel):
     @property
     def is_active(self):
         return self.revoked_at is None
+
+    @property
+    def origins(self):
+        return [line.strip().rstrip("/") for line in self.allowed_origins.splitlines() if line.strip()]
 
     @classmethod
     def issue(cls, workspace, name, *, user=None):

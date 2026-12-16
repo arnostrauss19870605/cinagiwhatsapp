@@ -1,0 +1,504 @@
+{% load static copy_tags %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Call {{ call.display_name }}</title>
+  {% if TAILWIND_CDN %}
+    <script src="https://cdn.tailwindcss.com"></script>
+  {% else %}
+    <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  {% endif %}
+  <script src="{{ sdk_url }}" integrity="{{ sdk_integrity }}" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js" defer></script>
+  <style>[x-cloak]{display:none!important} body{font-family:'Inter',system-ui,-apple-system,sans-serif}</style>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased">
+{% copy "voice.mic_blocked" "Your browser is blocking the microphone. Click the padlock next to the address, allow Microphone, then try again." as copy_mic_blocked %}
+{% copy "voice.mic_missing" "No microphone found. Plug in your headset and try again." as copy_mic_missing %}
+{% copy "voice.offline" "You are not connected to the internet." as copy_offline %}
+{% copy "voice.sdk_missing" "The calling software did not load. Check your internet connection and refresh this window." as copy_sdk_missing %}
+{% copy "voice.no_answer" "No answer after" as copy_no_answer %}
+{% copy "voice.busy" "The line is busy." as copy_busy %}
+{% copy "voice.failed" "The call could not connect. If it keeps happening, check the number with the member on WhatsApp." as copy_failed %}
+{% copy "voice.cancelled" "Ended before it was answered." as copy_cancelled %}
+{% copy "voice.not_working" "Calls are not working right now. Your supervisor has been told." as copy_not_working %}
+{% copy "voice.connection_dropped" "The connection to the phone service dropped. Check your internet and try again." as copy_dropped %}
+{% copy "voice.weak_connection" "Your internet connection is weak. The other person may not hear you clearly." as copy_weak %}
+{% copy "voice.silent_mic" "We cannot hear your microphone. Check it is not muted on the headset." as copy_silent %}
+{% copy "voice.close_warning" "You are on a call. Closing this window ends it." as copy_close %}
+
+<main class="mx-auto flex min-h-screen max-w-md flex-col p-4" x-data="softphone()" x-init="start()" x-cloak>
+
+  <!-- who -->
+  <header class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+    <div class="flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <h1 class="truncate text-lg font-semibold text-slate-900">{{ call.display_name }}</h1>
+        <p class="text-sm text-slate-500">{{ call.masked_number }}</p>
+      </div>
+      {% if call.context.label %}
+        {% if call.context.url %}
+          <a href="{{ call.context.url }}" target="_blank" rel="noopener" class="shrink-0 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-[#0065A9] hover:bg-slate-200">{{ call.context.label }} &nearr;</a>
+        {% else %}
+          <span class="shrink-0 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">{{ call.context.label }}</span>
+        {% endif %}
+      {% endif %}
+    </div>
+    <p class="mt-3 flex items-center justify-between gap-2 text-sm" role="status" aria-live="polite">
+      <span class="font-medium" :class="stage === 'connected' ? 'text-emerald-700' : 'text-slate-700'" x-text="stateLine()"></span>
+      {% if channel.record_calls %}
+        <span class="flex items-center gap-1.5 text-xs text-slate-500">
+          <span class="h-2 w-2 rounded-full" :class="stage === 'connected' ? 'bg-rose-500' : 'bg-slate-300'"></span>
+          <span x-text="stage === 'connected' ? 'Recording' : (stage === 'ended' ? 'Was recorded if answered' : 'This call will be recorded')"></span>
+        </span>
+      {% endif %}
+    </p>
+  </header>
+
+  <!-- trouble, said in words -->
+  <p x-show="trouble" x-text="trouble" role="alert" class="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"></p>
+  <p x-show="quality && stage === 'connected'" x-text="quality" role="alert" class="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"></p>
+  <p x-show="muted && stage === 'connected'" class="mt-3 rounded-xl bg-slate-800 px-4 py-3 text-center text-sm font-semibold text-white">You are muted. They cannot hear you.</p>
+
+  <!-- before the call -->
+  <section x-show="stage === 'confirm'" class="mt-3 space-y-3">
+    {% for warning in warnings %}
+      <p class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">{{ warning }}</p>
+    {% endfor %}
+
+    <div x-show="!checked" class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+      <h2 class="text-sm font-semibold text-slate-900">Check your sound first</h2>
+      <p class="mt-1 text-xs text-slate-500">Once on this computer. It takes a few seconds.</p>
+      <ol class="mt-3 space-y-3 text-sm">
+        <li class="flex items-center justify-between gap-3">
+          <span><span class="font-medium">1.</span> Allow the microphone</span>
+          <button type="button" @click="askForMic()" x-show="mic !== 'ok'" class="rounded-lg bg-[#0065A9] px-3 py-1.5 text-xs font-semibold text-white">Allow</button>
+          <span x-show="mic === 'ok'" class="text-emerald-600">&check; Done</span>
+        </li>
+        <li class="flex items-center justify-between gap-3" :class="mic !== 'ok' && 'opacity-40'">
+          <span><span class="font-medium">2.</span> Say something and watch the bar move</span>
+          <span x-show="heard" class="text-emerald-600">&check; We hear you</span>
+        </li>
+        <li class="flex items-center justify-between gap-3" :class="mic !== 'ok' && 'opacity-40'">
+          <span><span class="font-medium">3.</span> Can you hear this?</span>
+          <button type="button" @click="testSound()" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50">Play a sound</button>
+        </li>
+      </ol>
+      <button type="button" @click="finishCheck()" :disabled="mic !== 'ok'" :class="mic !== 'ok' && 'opacity-50'"
+              class="mt-4 w-full rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50">My sound works</button>
+    </div>
+
+    <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+      <div class="flex gap-2">
+        <button type="button" @click="nudge('heads_up')" :disabled="!headsUp.can || nudged === 'heads_up'"
+                :class="(!headsUp.can || nudged === 'heads_up') && 'opacity-50'" :title="headsUp.why"
+                class="flex-1 rounded-xl border border-slate-300 px-3 py-3 text-sm font-semibold hover:bg-slate-50"
+                x-text="nudged === 'heads_up' ? 'They have been told' : 'Let them know first'"></button>
+        <button type="button" @click="call()" :disabled="!!blocker()" :class="blocker() && 'opacity-50'" x-ref="callButton"
+                class="flex-1 rounded-xl bg-[#76BD4C] px-3 py-3 text-base font-bold text-white shadow-sm hover:bg-[#68a843]">Call</button>
+      </div>
+      <p x-show="blocker()" x-text="blocker()" class="mt-2 text-xs text-rose-700"></p>
+      <p x-show="!headsUp.can" class="mt-2 text-xs text-slate-500">{{ heads_up.1 }}</p>
+      <p x-show="nudgeNote" x-text="nudgeNote" class="mt-2 text-xs text-slate-600"></p>
+      <p class="mt-2 text-xs text-slate-500">"Let them know first" sends a WhatsApp saying you are about to phone. People answer numbers they expect.</p>
+    </div>
+  </section>
+
+  <!-- during the call -->
+  <section x-show="['calling','ringing','notice','connected'].includes(stage)" class="mt-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+    <div class="grid grid-cols-3 gap-2">
+      <button type="button" @click="toggleMute()" :disabled="stage !== 'connected'" :aria-pressed="muted"
+              :class="[muted ? 'bg-slate-800 text-white' : 'border border-slate-300 hover:bg-slate-50', stage !== 'connected' && 'opacity-40']"
+              class="rounded-xl px-3 py-3 text-sm font-semibold" x-text="muted ? 'Unmute' : 'Mute'"></button>
+      <button type="button" @click="keypad = !keypad" :disabled="stage !== 'connected'" :aria-expanded="keypad"
+              :class="stage !== 'connected' && 'opacity-40'"
+              class="rounded-xl border border-slate-300 px-3 py-3 text-sm font-semibold hover:bg-slate-50">Keypad</button>
+      <button type="button" @click="hangUp()" class="rounded-xl bg-rose-600 px-3 py-3 text-sm font-bold text-white hover:bg-rose-700">Hang up</button>
+    </div>
+    <div x-show="keypad && stage === 'connected'" class="mt-3 grid grid-cols-3 gap-2">
+      <template x-for="key in ['1','2','3','4','5','6','7','8','9','*','0','#']" :key="key">
+        <button type="button" @click="press(key)" class="rounded-xl border border-slate-200 bg-slate-50 py-2.5 text-lg font-semibold hover:bg-slate-100" x-text="key"></button>
+      </template>
+    </div>
+    <p class="mt-3 text-xs text-slate-500">Press M to mute. You can use other windows while you talk; closing this one ends the call.</p>
+  </section>
+
+  <!-- after the call -->
+  <section x-show="stage === 'ended'" class="mt-3 space-y-3">
+    <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+      <h2 class="text-sm font-semibold text-slate-900">What happened?</h2>
+      <div class="mt-2 flex flex-wrap gap-2">
+        {% for value, label in outcomes %}
+          <button type="button" @click="setOutcome('{{ value }}')"
+                  :class="server.outcome === '{{ value }}' ? 'bg-[#0065A9] text-white' : 'border border-slate-300 hover:bg-slate-50'"
+                  class="rounded-full px-3 py-1.5 text-sm font-medium">{{ label }}</button>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+      <h2 class="text-sm font-semibold text-slate-900">Next step</h2>
+      <div class="mt-2 grid grid-cols-2 gap-2">
+        <form method="post" action="{% url 'voice:again' call.pk %}">
+          {% csrf_token %}
+          <button class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-semibold hover:bg-slate-50">Call again</button>
+        </form>
+        <button type="button" @click="nudge('missed')" :disabled="!missed.can || nudged === 'missed'" :title="missed.why"
+                :class="(!missed.can || nudged === 'missed') && 'opacity-50'"
+                class="rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-semibold hover:bg-slate-50"
+                x-text="nudged === 'missed' ? 'WhatsApp sent' : 'Send a WhatsApp'"></button>
+      </div>
+      <p x-show="!missed.can" class="mt-2 text-xs text-slate-500">{{ missed.1 }}</p>
+      <p x-show="nudgeNote" x-text="nudgeNote" class="mt-2 text-xs text-slate-600"></p>
+      <p class="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Remind me to call back</p>
+      <div class="mt-1.5 flex flex-wrap items-center gap-2">
+        <button type="button" @click="remind('1h')" class="rounded-full border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">In 1 hour</button>
+        <button type="button" @click="remind('tomorrow')" class="rounded-full border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50">Tomorrow morning</button>
+        <input type="datetime-local" x-model="remindAt" @change="remind('custom')" aria-label="Pick a time" class="rounded-lg border border-slate-300 px-2 py-1 text-sm">
+      </div>
+      <p x-show="reminder" class="mt-2 text-xs text-emerald-700">We will remind you on <span x-text="reminder"></span>.</p>
+    </div>
+    {% if channel.record_calls %}
+      <p x-show="server.answered" class="px-1 text-xs text-slate-500">The recording{% if channel.transcribe_calls %} and transcript{% endif %} will be on the call's page in a few minutes.</p>
+    {% endif %}
+    <button type="button" @click="window.close()" class="w-full rounded-xl bg-slate-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-900">Close</button>
+  </section>
+
+  <!-- notes: before, during and after -->
+  <section x-show="stage !== 'confirm'" class="mt-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+    <label for="note" class="flex items-center justify-between text-sm font-semibold text-slate-900">
+      <span>Notes</span>
+      <span class="text-xs font-normal text-slate-400" x-text="noteState"></span>
+    </label>
+    <textarea id="note" x-model="note" @input.debounce.800ms="saveNote()" rows="4" placeholder="Type while you talk. Saved as you go."
+              class="mt-2 block w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">{{ call.note }}</textarea>
+  </section>
+
+  <!-- sound -->
+  <section x-show="stage !== 'ended'" class="mt-3 rounded-2xl bg-white p-4 text-sm shadow-sm ring-1 ring-slate-200">
+    <div class="flex items-center justify-between gap-3">
+      <label for="mic" class="shrink-0 font-medium text-slate-700">Microphone</label>
+      <div class="flex h-3 items-end gap-0.5" aria-hidden="true">
+        <template x-for="n in 5" :key="n"><span class="w-1.5 rounded-sm" :style="'height:' + (4 + n * 2) + 'px'" :class="level * 5 >= n - 0.5 ? 'bg-emerald-500' : 'bg-slate-200'"></span></template>
+      </div>
+    </div>
+    <select id="mic" x-model="micId" @change="chooseMic()" class="mt-1.5 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
+      <option value="">Default microphone</option>
+      <template x-for="device in mics" :key="device.deviceId"><option :value="device.deviceId" x-text="device.label || 'Microphone'"></option></template>
+    </select>
+    <div x-show="canPickSpeaker">
+      <label for="speaker" class="mt-3 block font-medium text-slate-700">Speaker or headset</label>
+      <select id="speaker" x-model="speakerId" @change="chooseSpeaker()" class="mt-1.5 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
+        <option value="">Default speaker</option>
+        <template x-for="device in speakers" :key="device.deviceId"><option :value="device.deviceId" x-text="device.label || 'Speaker'"></option></template>
+      </select>
+    </div>
+    <button type="button" x-show="checked && stage === 'confirm'" @click="checked = false" class="mt-3 text-xs text-[#0065A9] hover:underline">Check my sound again</button>
+    <p class="mt-2 text-xs text-slate-500">A headset gives the clearest call.</p>
+  </section>
+</main>
+
+<script>
+function softphone() {
+  var URLS = {
+    token: "{% url 'voice:token' call.pk %}", state: "{% url 'voice:state' call.pk %}",
+    note: "{% url 'voice:note' call.pk %}", wrapUp: "{% url 'voice:wrap_up' call.pk %}",
+    nudge: "{% url 'voice:nudge' call.pk %}", cancel: "{% url 'voice:cancel' call.pk %}",
+    problem: "{% url 'voice:problem' call.pk %}"
+  };
+  var COPY = {
+    micBlocked: "{{ copy_mic_blocked|escapejs }}", micMissing: "{{ copy_mic_missing|escapejs }}",
+    offline: "{{ copy_offline|escapejs }}", sdkMissing: "{{ copy_sdk_missing|escapejs }}",
+    noAnswer: "{{ copy_no_answer|escapejs }}", busy: "{{ copy_busy|escapejs }}", failed: "{{ copy_failed|escapejs }}",
+    cancelled: "{{ copy_cancelled|escapejs }}", notWorking: "{{ copy_not_working|escapejs }}",
+    dropped: "{{ copy_dropped|escapejs }}", weak: "{{ copy_weak|escapejs }}", silent: "{{ copy_silent|escapejs }}",
+    close: "{{ copy_close|escapejs }}"
+  };
+  var CSRF = "{{ csrf_token }}";
+  var ORIGINS = {{ origins_json|safe }};
+  var RING_SECONDS = {{ channel.ring_seconds }};
+  var NAME = "{{ call.display_name|escapejs }}";
+
+  function post(url, data) {
+    var body = new URLSearchParams(data || {});
+    return fetch(url, {method: 'POST', headers: {'X-CSRFToken': CSRF}, body: body, credentials: 'same-origin'})
+      .then(function (r) { return r.json().catch(function () { return {ok: r.ok}; }); });
+  }
+  function stored(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
+  function store(key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
+  function clock(total) {
+    var m = Math.floor(total / 60), s = total % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  return {
+    server: {{ state_json|safe }},
+    stage: 'confirm', seconds: 0, muted: false, keypad: false,
+    trouble: '', quality: '', cutOff: false, hungUp: false,
+    note: "{{ call.note|escapejs }}", noteState: '', nudged: '', nudgeNote: '', reminder: '', remindAt: '',
+    headsUp: {can: {{ heads_up.0|yesno:"true,false" }}, why: "{{ heads_up.1|escapejs }}"},
+    missed: {can: {{ missed.0|yesno:"true,false" }}, why: "{{ missed.1|escapejs }}"},
+    mic: 'unknown', checked: stored('voice.soundcheck') === '1', heard: false, level: 0,
+    mics: [], speakers: [], micId: stored('voice.mic'), speakerId: stored('voice.speaker'),
+    canPickSpeaker: 'setSinkId' in HTMLMediaElement.prototype,
+    device: null, active: null, meter: null, ticker: null, poller: null,
+
+    start: function () {
+      var self = this;
+      if (this.server.ended) { this.stage = 'ended'; }
+      else if (this.server.status !== 'queued') {
+        // Reopened mid-call: the sound went with the old page, so the call is ending.
+        this.stage = 'ended';
+        this.trouble = 'This window was reloaded, which ended the call.';
+      }
+      this.lookAtMic();
+      this.poll();
+      window.addEventListener('beforeunload', function (event) {
+        if (self.active) { event.preventDefault(); event.returnValue = COPY.close; return COPY.close; }
+      });
+      window.addEventListener('keydown', function (event) {
+        var typing = /^(TEXTAREA|INPUT|SELECT)$/.test(event.target.tagName);
+        if (!typing && (event.key === 'm' || event.key === 'M') && self.stage === 'connected') { self.toggleMute(); }
+        if (!typing && event.key === 'Enter' && self.stage === 'confirm' && !self.blocker()) { self.call(); }
+      });
+      if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+        navigator.mediaDevices.addEventListener('devicechange', function () { self.listDevices(); });
+      }
+      this.$nextTick(function () { if (self.$refs.callButton && self.checked) { self.$refs.callButton.focus(); } });
+    },
+
+    // ---- what the person reads ----
+    stateLine: function () {
+      if (this.stage === 'confirm') { return 'Ready to call'; }
+      if (this.stage === 'calling') { return 'Calling…'; }
+      if (this.stage === 'ringing') { return 'Ringing…'; }
+      if (this.stage === 'notice') { return 'Answered. Playing the recording notice…'; }
+      if (this.stage === 'connected') { return 'Connected · ' + clock(this.seconds); }
+      var s = this.server;
+      if (!s.ended) { return 'Call ended. Checking how it went…'; }
+      if (s.status === 'completed') {
+        return (this.cutOff ? 'The call was cut off after ' : 'Call ended · ') + clock(s.seconds || this.seconds);
+      }
+      if (s.status === 'no_answer') { return COPY.noAnswer + ' ' + RING_SECONDS + ' seconds.'; }
+      if (s.status === 'busy') { return COPY.busy; }
+      if (s.status === 'cancelled') { return COPY.cancelled; }
+      return s.detail || COPY.failed;
+    },
+    blocker: function () {
+      if (typeof Twilio === 'undefined') { return COPY.sdkMissing; }
+      if (!navigator.onLine) { return COPY.offline; }
+      if (this.mic === 'blocked') { return COPY.micBlocked; }
+      if (this.mic === 'missing') { return COPY.micMissing; }
+      if (!this.checked) { return 'Check your sound first (above).'; }
+      return '';
+    },
+
+    // ---- microphone and speaker ----
+    lookAtMic: function () {
+      var self = this;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { this.mic = 'missing'; return; }
+      if (navigator.permissions && navigator.permissions.query) {
+        navigator.permissions.query({name: 'microphone'}).then(function (status) {
+          if (status.state === 'granted') { self.listen(); }
+          else if (status.state === 'denied') { self.mic = 'blocked'; }
+          status.onchange = function () { if (status.state === 'granted') { self.listen(); } };
+        }).catch(function () {});
+      }
+    },
+    askForMic: function () { return this.listen(); },
+    listen: function () {
+      // Opens the microphone for the level bar. The call itself opens its own.
+      var self = this;
+      if (this.meter || this.active) { return Promise.resolve(true); }
+      var wanted = this.micId ? {deviceId: {exact: this.micId}} : true;
+      return navigator.mediaDevices.getUserMedia({audio: wanted}).then(function (stream) {
+        self.mic = 'ok';
+        self.listDevices();
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        var ctx = new Ctx(), analyser = ctx.createAnalyser(), data = new Uint8Array(256);
+        ctx.createMediaStreamSource(stream).connect(analyser);
+        var timer = setInterval(function () {
+          analyser.getByteTimeDomainData(data);
+          var peak = 0;
+          for (var i = 0; i < data.length; i++) { peak = Math.max(peak, Math.abs(data[i] - 128)); }
+          self.level = Math.min(1, peak / 60);
+          if (self.level > 0.25) { self.heard = true; }
+        }, 120);
+        self.meter = {stream: stream, ctx: ctx, timer: timer};
+        return true;
+      }).catch(function (error) {
+        if (self.micId && error && error.name === 'OverconstrainedError') { self.micId = ''; store('voice.mic', ''); return self.listen(); }
+        self.mic = (error && (error.name === 'NotFoundError' || error.name === 'DevicesNotFoundError')) ? 'missing' : 'blocked';
+        return false;
+      });
+    },
+    stopListening: function () {
+      if (!this.meter) { return; }
+      clearInterval(this.meter.timer);
+      this.meter.stream.getTracks().forEach(function (t) { t.stop(); });
+      try { this.meter.ctx.close(); } catch (e) {}
+      this.meter = null; this.level = 0;
+    },
+    listDevices: function () {
+      var self = this;
+      navigator.mediaDevices.enumerateDevices().then(function (devices) {
+        self.mics = devices.filter(function (d) { return d.kind === 'audioinput' && d.deviceId !== 'default'; });
+        self.speakers = devices.filter(function (d) { return d.kind === 'audiooutput' && d.deviceId !== 'default'; });
+        if (!devices.some(function (d) { return d.kind === 'audioinput'; })) { self.mic = 'missing'; }
+        else if (self.mic === 'missing') { self.mic = 'unknown'; self.lookAtMic(); }
+      }).catch(function () {});
+    },
+    chooseMic: function () {
+      store('voice.mic', this.micId);
+      if (this.device && this.device.audio) { this.device.audio.setInputDevice(this.micId || 'default').catch(function () {}); }
+      else { this.stopListening(); this.listen(); }
+    },
+    chooseSpeaker: function () {
+      store('voice.speaker', this.speakerId);
+      if (this.device && this.device.audio && this.device.audio.isOutputSelectionSupported) {
+        this.device.audio.speakerDevices.set(this.speakerId || 'default').catch(function () {});
+      }
+    },
+    testSound: function () {
+      var Ctx = window.AudioContext || window.webkitAudioContext, ctx = new Ctx();
+      var osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.frequency.value = 660; gain.gain.value = 0.15;
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(); setTimeout(function () { osc.stop(); ctx.close(); }, 700);
+    },
+    finishCheck: function () { this.checked = true; store('voice.soundcheck', '1'); },
+
+    // ---- the call ----
+    call: function () {
+      var self = this;
+      if (this.blocker() || this.stage !== 'confirm') { return; }
+      this.trouble = ''; this.stage = 'calling';
+      this.listen().then(function (ok) {
+        if (!ok) { self.stage = 'confirm'; return null; }
+        self.stopListening();
+        return post(URLS.token);
+      }).then(function (answer) {
+        if (answer === null) { return; }
+        if (!answer || !answer.ok) {
+          self.stage = self.server.ended ? 'ended' : 'confirm';
+          self.trouble = (answer && answer.message) || COPY.notWorking;
+          return;
+        }
+        self.device = new Twilio.Device(answer.token, {logLevel: 'error'});
+        self.device.on('error', function (error) { self.failed(error); });
+        var ready = Promise.resolve();
+        if (self.micId) { ready = self.device.audio.setInputDevice(self.micId).catch(function () {}); }
+        return ready.then(function () {
+          if (self.speakerId && self.device.audio.isOutputSelectionSupported) {
+            self.device.audio.speakerDevices.set(self.speakerId).catch(function () {});
+          }
+          return self.device.connect({params: answer.params});
+        }).then(function (active) { self.wire(active); });
+      }).catch(function (error) { self.failed(error); });
+    },
+    wire: function (active) {
+      var self = this;
+      this.active = active;
+      active.on('ringing', function () { if (self.stage === 'calling') { self.stage = 'ringing'; self.tell(); } });
+      active.on('accept', function () {
+        self.stage = 'connected'; self.seconds = 0; self.tell();
+        self.ticker = setInterval(function () {
+          self.seconds += 1;
+          document.title = '● ' + clock(self.seconds) + ' ' + NAME;
+        }, 1000);
+      });
+      active.on('disconnect', function () { self.finish(); });
+      active.on('cancel', function () { self.finish(); });
+      active.on('error', function (error) { self.failed(error); });
+      active.on('mute', function (isMuted) { self.muted = isMuted; });
+      active.on('volume', function (input) { self.level = Math.min(1, input * 2.5); });
+      active.on('reconnecting', function () { self.quality = 'Reconnecting…'; });
+      active.on('reconnected', function () { self.quality = ''; });
+      active.on('warning', function (name) {
+        self.quality = name === 'constant-audio-input-level' ? COPY.silent : COPY.weak;
+      });
+      active.on('warning-cleared', function () { self.quality = ''; });
+    },
+    toggleMute: function () { if (this.active) { this.active.mute(!this.muted); } },
+    press: function (key) { if (this.active) { this.active.sendDigits(key); } },
+    hangUp: function () {
+      this.hungUp = true;
+      if (this.active) { this.active.disconnect(); }
+      else if (this.device) { this.device.disconnectAll(); this.finish(); }
+      else { this.finish(); }
+    },
+    failed: function (error) {
+      var code = error && error.code ? String(error.code) : '';
+      var never = this.stage === 'calling';
+      if (code === '31401' || code === '31402') { this.mic = 'blocked'; this.trouble = COPY.micBlocked; }
+      else if (code === '20101' || code === '20104' || code === '31204' || code === '31202') { this.trouble = COPY.notWorking; }
+      else { this.trouble = COPY.dropped; }
+      if (this.stage === 'connected') { this.cutOff = true; }
+      post(URLS.problem, {code: code, message: (error && error.message) || '', fatal: never ? '1' : '0'});
+      this.finish();
+    },
+    finish: function () {
+      if (this.stage === 'ended') { return; }
+      clearInterval(this.ticker); this.ticker = null;
+      this.active = null; this.muted = false; this.keypad = false; this.quality = '';
+      if (this.device) { try { this.device.destroy(); } catch (e) {} this.device = null; }
+      this.stage = 'ended';
+      document.title = 'Call ended · ' + NAME;
+      this.poll(true);
+      this.tell();
+    },
+
+    // ---- keeping in step with the server ----
+    poll: function (soon) {
+      var self = this;
+      clearTimeout(this.poller);
+      this.poller = setTimeout(function () {
+        fetch(URLS.state, {credentials: 'same-origin'}).then(function (r) { return r.json(); }).then(function (s) {
+          var before = self.server.status;
+          self.server = s;
+          if (s.status === 'in_progress' && self.stage === 'ringing') { self.stage = 'notice'; }
+          if (s.ended && self.stage === 'confirm') { self.stage = 'ended'; }
+          if (s.status !== before) { self.tell(); }
+        }).catch(function () {}).then(function () {
+          if (!(self.server.ended && self.stage === 'ended')) { self.poll(); }
+        });
+      }, soon ? 600 : 2000);
+    },
+    tell: function () {
+      // Lets the page that opened this window show its own "on a call" strip.
+      if (!window.opener || !ORIGINS.length) { return; }
+      var message = {type: 'cinagi.call', call_id: this.server.id, status: this.server.status,
+                     stage: this.stage, outcome: this.server.outcome};
+      ORIGINS.forEach(function (origin) { try { window.opener.postMessage(message, origin); } catch (e) {} });
+    },
+
+    // ---- notes and wrap-up ----
+    saveNote: function () {
+      var self = this;
+      this.noteState = 'Saving…';
+      post(URLS.note, {note: this.note}).then(function (a) { self.noteState = a.ok ? 'Saved' : 'Not saved'; })
+        .catch(function () { self.noteState = 'Not saved'; });
+    },
+    setOutcome: function (value) {
+      var self = this;
+      this.server.outcome = value;
+      post(URLS.wrapUp, {outcome: value, note: this.note}).then(function () { self.tell(); });
+    },
+    remind: function (choice) {
+      var self = this;
+      post(URLS.wrapUp, {follow_up: choice, follow_up_at: this.remindAt}).then(function (a) { self.reminder = a.reminder || ''; });
+    },
+    nudge: function (kind) {
+      var self = this;
+      this.nudgeNote = 'Sending…';
+      post(URLS.nudge, {kind: kind}).then(function (a) {
+        self.nudgeNote = a.message || '';
+        if (a.ok) { self.nudged = kind; }
+      }).catch(function () { self.nudgeNote = 'Not sent. Check your internet connection.'; });
+    }
+  };
+}
+</script>
+</body>
+</html>

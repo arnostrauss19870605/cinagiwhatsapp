@@ -35,6 +35,11 @@ SECRET_KEY = env("DJANGO_SECRET_KEY", "dev-only-insecure-key-change-me")
 DEBUG = env_bool("DJANGO_DEBUG", True)
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,web")
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
+
+# The deployment's own Claude key, used for call summaries when a workspace has not saved one
+# of its own under Call settings.
+ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY").strip()
+ANTHROPIC_MODEL = env("ANTHROPIC_MODEL").strip() or "claude-opus-5-5"
 CSRF_TRUSTED_ORIGINS = [
     origin
     for origin in [PUBLIC_BASE_URL] + env_list("CSRF_TRUSTED_ORIGINS")
@@ -56,6 +61,7 @@ INSTALLED_APPS = [
     "apps.accounts",
     "apps.workspaces",
     "apps.channels_wa",
+    "apps.channels_voice",
     "apps.contacts",
     "apps.agents",
     "apps.library",
@@ -95,6 +101,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "apps.workspaces.context_processors.workspace_context",
                 "apps.core.context_processors.site_context",
+                "apps.channels_voice.context.voice_context",
             ],
         },
     },
@@ -203,6 +210,8 @@ CELERY_TASK_ROUTES = {
     "apps.library.tasks.run_bulk_send": {"queue": "outbound"},
     "apps.library.tasks.run_bulk_resend": {"queue": "outbound"},
     "apps.workflows.tasks.expire_waiting_runs": {"queue": "default"},
+    "apps.channels_voice.tasks.transcribe_call": {"queue": "ai"},
+    "apps.channels_voice.tasks.*": {"queue": "voice"},
     "apps.ai.*": {"queue": "ai"},
 }
 

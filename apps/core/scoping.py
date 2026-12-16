@@ -63,7 +63,7 @@ def require_role(request, *roles):
 
 
 def require_right(request, right):
-    """A per-person right on the active workspace: "send_bulk" or "edit_hours"."""
+    """A per-person right on the active workspace, e.g. "send_bulk" or "make_calls"."""
     membership = getattr(request, "membership", None)
     if membership is None or not getattr(membership, f"may_{right}", False):
         raise PermissionDenied("You do not have permission to do that.")

@@ -43,7 +43,7 @@
           </td>
           <td class="px-5 py-3 text-xs text-slate-600">
             {% for m in person.workspace_memberships.all %}
-              <p>{% if m.is_owner %}Everything{% else %}{% if m.can_send_bulk %}Bulk send{% endif %}{% if m.can_send_bulk and m.can_edit_hours %}, {% endif %}{% if m.can_edit_hours %}Hours{% endif %}{% if not m.can_send_bulk and not m.can_edit_hours %}<span class="text-slate-400">—</span>{% endif %}{% endif %}</p>
+              <p>{% if m.is_owner %}Everything{% else %}{{ m.rights_summary|join:", " }}{% if not m.rights_summary %}<span class="text-slate-400">—</span>{% endif %}{% endif %}</p>
             {% endfor %}
           </td>
           <td class="px-5 py-3 text-slate-500">{% if person.last_login %}{{ person.last_login|timesince }} ago{% else %}Never{% endif %}</td>

@@ -28,7 +28,15 @@ def api_keys(request):
             flash.error(request, "Say who will use the key, e.g. 'BIMS policy system'.")
         else:
             key, raw = ApiKey.issue(request.workspace, name, user=request.user)
-            audit("api_key.created", request=request, target=key, name=name)
+            key.can_place_calls = request.POST.get("can_place_calls") == "on"
+            key.can_fetch_recordings = request.POST.get("can_fetch_recordings") == "on"
+            key.allowed_origins = "\n".join(
+                line.strip() for line in (request.POST.get("allowed_origins") or "").splitlines()
+                if line.strip().startswith("https://")
+            )[:2000]
+            key.save(update_fields=["can_place_calls", "can_fetch_recordings", "allowed_origins", "updated_at"])
+            audit("api_key.created", request=request, target=key, name=name, calls=key.can_place_calls,
+                  recordings=key.can_fetch_recordings)
             request.session[NEW_KEY] = {"id": key.pk, "raw": raw}
         return redirect("integrations:api_keys")
     just_made = request.session.pop(NEW_KEY, None)
@@ -37,6 +45,7 @@ def api_keys(request):
         "just_made": just_made,
         "channels": WhatsAppChannel.objects.for_request(request).filter(is_active=True),
         "base_url": request.build_absolute_uri("/api/v2/"),
+        "voice_url": request.build_absolute_uri("/api/voice/v1/"),
     })
 
 
