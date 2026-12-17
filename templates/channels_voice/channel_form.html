@@ -103,8 +103,6 @@
     <section class="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
       <h2 class="text-base font-semibold text-slate-900">Transcripts and summaries</h2>
       {% include "channels_voice/partials/field.html" with field=form.transcribe_calls %}
-      {% include "channels_voice/partials/field.html" with field=form.speech_region %}
-      {% include "channels_voice/partials/field.html" with field=form.speech_key saved=form.stored.speech_key %}
       {% include "channels_voice/partials/field.html" with field=form.speech_locales %}
       {% include "channels_voice/partials/field.html" with field=form.agent_channel %}
       {% include "channels_voice/partials/field.html" with field=form.summarise_calls %}

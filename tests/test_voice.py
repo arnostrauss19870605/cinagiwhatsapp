@@ -7,7 +7,7 @@ that a recording is never deleted at Twilio before ours is proven good, that
 it is kept for its five years and no longer, and that none of it crosses a
 workspace boundary.
 
-Nothing here reaches Twilio, Azure or Claude: every transport call is a mock.
+Nothing here reaches Twilio or Claude: every transport call is a mock.
 """
 
 import base64
@@ -70,7 +70,7 @@ def downloads(data, content_type="audio/x-wav"):
 @override_settings(PUBLIC_BASE_URL=BASE, OUTBOUND_COMMS_MODE="live", MEDIA_ROOT=MEDIA, ANTHROPIC_API_KEY="")
 class VoiceBase(TestCase):
     def setUp(self):
-        # Anything not mocked by a test meets a dead line, never the real Twilio, Azure or anyone else.
+        # Anything not mocked by a test meets a dead line, never the real Twilio or anyone else.
         offline = mock.patch("requests.sessions.Session.request",
                              side_effect=requests.ConnectionError("tests are offline"))
         self.outside_requests = offline.start()
@@ -765,32 +765,28 @@ class ApiTests(VoiceBase):
 
 
 class TranscriptTests(VoiceBase):
-    AZURE = {"phrases": [
-        {"channel": 1, "offsetMilliseconds": 2200, "durationMilliseconds": 800, "text": "Yes, speaking.",
-         "locale": "en-ZA"},
-        {"channel": 0, "offsetMilliseconds": 500, "durationMilliseconds": 1500, "text": "Hello, is that Thabo?",
-         "locale": "en-ZA"},
-        {"channel": 0, "offsetMilliseconds": 4000, "durationMilliseconds": 10, "text": "  "},
-    ]}
+    SPOKEN = [
+        {"channel": 1, "start": 2.2, "end": 3.0, "text": " Yes, speaking.", "locale": "en-ZA"},
+        {"channel": 0, "start": 0.5, "end": 2.0, "text": " Hello, is that Thabo?", "locale": "en-ZA"},
+        {"channel": 0, "start": 4.0, "end": 4.01, "text": "  "},
+    ]
 
     def test_each_side_of_the_line_is_one_speaker_in_spoken_order(self):
-        segments, text, locale = speech.shape(self.AZURE, agent_channel=0)
+        segments, text, locale = speech.shape(self.SPOKEN, agent_channel=0)
         self.assertEqual([s["speaker"] for s in segments], ["agent", "member"])
         self.assertEqual(text, "Agent: Hello, is that Thabo?\nMember: Yes, speaking.")
         self.assertEqual(locale, "en-ZA")
 
     def test_the_agent_side_is_a_setting(self):
-        segments, _, _ = speech.shape(self.AZURE, agent_channel=1)
+        segments, _, _ = speech.shape(self.SPOKEN, agent_channel=1)
         self.assertEqual([s["speaker"] for s in segments], ["member", "agent"])
 
     def test_a_call_is_transcribed_and_the_other_system_is_told(self):
-        self.channel.speech_key = "speech-key"
-        self.channel.save()
         call = self.answered_call()
         recording = CallRecording(workspace=self.workspace, call=call, recording_sid="RE-t", state="fetched")
         recording.file.save("t.wav", ContentFile(wav_bytes(1)))
         recording.save()
-        shaped = speech.shape(self.AZURE)
+        shaped = speech.shape(self.SPOKEN)
         with mock.patch("apps.channels_voice.speech.transcribe", return_value=shaped) as transcribe, \
                 mock.patch("apps.channels_voice.hooks.announce") as announce, \
                 mock.patch("apps.channels_voice.summary.summarise") as summarise:
@@ -802,13 +798,84 @@ class TranscriptTests(VoiceBase):
         self.assertEqual(len(transcript.segments), 2)
         self.assertEqual(announce.call_args.args[1], "transcript.ready")
 
-    def test_no_speech_key_means_no_request_is_made(self):
-        call = self.answered_call()
-        recording = CallRecording(workspace=self.workspace, call=call, recording_sid="RE-n", state="fetched")
-        recording.file.save("n.wav", ContentFile(wav_bytes(1)))
-        recording.save()
-        tasks.transcribe_call(str(call.pk))
+    def test_the_languages_come_from_the_numbers_settings(self):
+        self.assertEqual(speech.languages("en-ZA, af-ZA"), {"en": "en-ZA", "af": "af-ZA"})
+        self.assertEqual(speech.languages(""), {"en": "en-ZA"})
+
+
+class FakeWhisper:
+    """Stands in for the speech model: each side of the line says one thing."""
+
+    made = []
+
+    def __init__(self, name, **options):
+        if options.get("local_files_only") and getattr(FakeWhisper, "missing", False):
+            raise RuntimeError("not on disk")
+        self.name, self.options, self.asked = name, options, []
+        FakeWhisper.made.append(self)
+
+    def detect_language(self, audio, **options):
+        return "zu", 0.5, [("zu", 0.5), ("af", 0.3), ("en", 0.2)]
+
+    def transcribe(self, audio, **options):
+        self.asked.append(options)
+        said = "Hallo, is dit Thabo?" if audio == "left" else "Ja, dis ek."
+        start = 0.5 if audio == "left" else 2.0
+        return iter([mock.Mock(start=start, end=start + 1, text=said)]), None
+
+
+class WhisperTests(VoiceBase):
+    def setUp(self):
+        super().setUp()
+        FakeWhisper.made, FakeWhisper.missing = [], False
+        import faster_whisper
+        import faster_whisper.audio
+        for target, value in (("WhisperModel", FakeWhisper),):
+            patcher = mock.patch.object(faster_whisper, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(faster_whisper.audio, "decode_audio", return_value=("left", "right"))
+        self.decode = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_each_side_is_written_on_this_server_in_a_language_the_number_uses(self):
+        segments, text, locale = speech.transcribe(self.channel, mock.sentinel.audio)
+        self.decode.assert_called_once_with(mock.sentinel.audio, split_stereo=True)
+        self.assertEqual(text, "Agent: Hallo, is dit Thabo?\nMember: Ja, dis ek.")
+        self.assertEqual(locale, "af-ZA")
+        model = FakeWhisper.made[0]
+        self.assertTrue(model.options["local_files_only"])
+        self.assertEqual([asked["language"] for asked in model.asked], ["af", "af"])
+        self.assertTrue(all(asked["vad_filter"] for asked in model.asked))
         self.outside_requests.assert_not_called()
+
+    def test_one_language_is_not_guessed_at(self):
+        self.channel.speech_locales = "en-ZA"
+        with mock.patch.object(FakeWhisper, "detect_language") as detect:
+            _, _, locale = speech.transcribe(self.channel, mock.sentinel.audio)
+        detect.assert_not_called()
+        self.assertEqual(locale, "en-ZA")
+
+    def test_a_model_that_is_not_here_yet_is_fetched(self):
+        FakeWhisper.missing = True
+        speech.transcribe(self.channel, mock.sentinel.audio)
+        self.assertNotIn("local_files_only", FakeWhisper.made[0].options)
+
+    def test_a_recording_that_cannot_be_read_says_so(self):
+        self.decode.side_effect = ValueError("not audio")
+        with self.assertRaises(speech.SpeechError) as caught:
+            speech.transcribe(self.channel, mock.sentinel.audio)
+        self.assertIn("could not be read", caught.exception.friendly)
+
+    def test_a_model_that_fails_part_way_is_a_failed_transcript_not_a_crash(self):
+        call = self.answered_call()
+        recording = CallRecording(workspace=self.workspace, call=call, recording_sid="RE-f", state="fetched")
+        recording.file.save("f.wav", ContentFile(wav_bytes(1)))
+        recording.save()
+        with mock.patch.object(FakeWhisper, "transcribe", side_effect=RuntimeError("out of memory")):
+            tasks.transcribe_call(str(call.pk))
+        self.assertEqual(call.transcript.state, "failed")
+        self.assertEqual(call.transcript.error, "The transcript could not be written.")
 
 
 class OutgoingWebhookTests(VoiceBase):
@@ -943,25 +1010,3 @@ class SummaryKeyTests(VoiceBase):
         from apps.channels_voice import summary
         with self.assertRaises(summary.SummaryError):
             summary.summarise(self.channel, "Agent: hello")
-
-
-class SpeechErrorTests(VoiceBase):
-    def refused(self, status, body=None):
-        import io
-
-        from apps.channels_voice import speech
-        self.channel.speech_key, self.channel.speech_region = "speech-key", "southafricanorth"
-        answer = mock.Mock(status_code=status, text="", json=lambda: body or {})
-        with mock.patch("apps.channels_voice.speech.requests.post", return_value=answer):
-            with self.assertRaises(speech.SpeechError) as caught:
-                speech.transcribe(self.channel, io.BytesIO(b"x"), "a.wav", "audio/wav")
-        return caught.exception.friendly
-
-    def test_a_region_without_this_service_is_named(self):
-        self.assertIn("southafricanorth", self.refused(404))
-
-    def test_azures_own_reason_is_passed_on(self):
-        friendly = self.refused(400, {"error": {"message": "The locale is not supported."}})
-        self.assertIn("400", friendly)
-        self.assertIn("The locale is not supported.", friendly)
-

@@ -24,6 +24,15 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --upgrade pip && pip install -r requirements.txt
 
+# The speech model for call transcripts is fetched here, once, so that writing a transcript never
+# needs the internet. It sits above the code so that an ordinary deploy does not fetch it again.
+ARG WHISPER_MODEL=small
+ENV WHISPER_MODEL=${WHISPER_MODEL} \
+    WHISPER_MODEL_DIR=/opt/whisper
+RUN mkdir -p /opt/whisper \
+    && python -c "import os; from faster_whisper import download_model; download_model(os.environ['WHISPER_MODEL'], cache_dir='/opt/whisper')" \
+    && chown -R app:app /opt/whisper
+
 # Copy with ownership set - never `chown -R` afterwards, it costs ~100s a deploy.
 COPY --chown=app:app . /app
 COPY --from=css --chown=app:app /build/app.css /app/static/css/app.css

@@ -108,6 +108,8 @@ The same rules, applied to Twilio:
   `voice:recording`, which checks the person and writes an audit row.
 - **Kept for five years** (`Call.delete_after`), unless `on_hold`. The daily purge removes the
   recording, transcript, note and number and keeps the fact of the call.
+- **Transcripts are written on this server** by Whisper (`speech.py`); a recording is never sent to an
+  outside service to be transcribed. The model is fetched into the image at build time.
 - A transcript is something a stranger said. It reaches Claude only as quoted material to summarise,
   with no tools.
 

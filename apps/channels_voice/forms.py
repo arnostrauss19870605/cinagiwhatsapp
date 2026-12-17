@@ -7,7 +7,7 @@ from .models import VoiceChannel, WebhookSubscription
 
 CLIP_TYPES = (".mp3", ".wav")
 CLIP_MAX_BYTES = 2 * 1024 * 1024
-SECRET_FIELDS = ("api_key_secret", "auth_token", "speech_key", "summary_api_key")
+SECRET_FIELDS = ("api_key_secret", "auth_token", "summary_api_key")
 
 
 class VoiceChannelForm(forms.ModelForm):
@@ -27,7 +27,7 @@ class VoiceChannelForm(forms.ModelForm):
             "heads_up_text", "heads_up_template", "missed_call_text", "missed_call_template",
             "callback_whatsapp", "callback_whatsapp_text", "callback_template",
             "agents_hear_own_calls", "retention_years", "daily_call_cap", "ring_seconds", "max_call_minutes",
-            "transcribe_calls", "speech_region", "speech_key", "speech_locales", "agent_channel",
+            "transcribe_calls", "speech_locales", "agent_channel",
             "summarise_calls", "summary_api_key",
         ]
         labels = {
@@ -57,16 +57,14 @@ class VoiceChannelForm(forms.ModelForm):
             "ring_seconds": "Ring for how many seconds?",
             "max_call_minutes": "Longest call, in minutes",
             "transcribe_calls": "Write a transcript of every recorded call",
-            "speech_region": "Azure Speech region",
-            "speech_key": "Azure Speech key",
             "speech_locales": "Languages spoken on calls",
             "agent_channel": "Which side of the recording is our staff member?",
             "summarise_calls": "Write a short summary of every call",
             "summary_api_key": "Claude API key (for summaries)",
         }
         help_texts = {
-            "speech_region": "The region of your Azure Speech resource, e.g. uksouth. It must be a region that offers "
-                             "fast transcription; southafricanorth does not.",
+            "transcribe_calls": "Transcripts are written on this server. The recording is not sent anywhere for it. "
+                                "A transcript is ready a few minutes after the call, longer for a long call.",
             "phone_number": "Your Twilio number, e.g. +27600180545.",
             "twilio_account_sid": "Twilio console home page. Starts with AC.",
             "api_key_sid": "Twilio: Account > API keys & tokens > Create API key (Standard). Starts with SK.",
@@ -84,16 +82,15 @@ class VoiceChannelForm(forms.ModelForm):
             "agents_hear_own_calls": "Switch off and only people with the \"Listen to everyone's recorded "
                                      "calls\" right can play any recording.",
             "retention_years": "After this the recording, transcript and note are deleted.",
-            "speech_locales": "Language codes separated by commas, e.g. en-ZA,af-ZA.",
+            "speech_locales": "Language codes separated by commas, e.g. en-ZA,af-ZA. Each side of a call is written "
+                              "in whichever of these it sounds most like.",
             "agent_channel": "0 or 1. Make one test call and look at the transcript: if the two sides are "
                              "swapped, change this.",
-            "speech_key": "Stored encrypted. Leave empty to keep the one saved.",
             "summary_api_key": "Stored encrypted. Leave empty to keep the one saved, or to use the one set up on the server.",
         }
         widgets = {
             "api_key_secret": forms.PasswordInput(attrs={"autocomplete": "new-password"}),
             "auth_token": forms.PasswordInput(attrs={"autocomplete": "new-password"}),
-            "speech_key": forms.PasswordInput(attrs={"autocomplete": "new-password"}),
             "summary_api_key": forms.PasswordInput(attrs={"autocomplete": "new-password"}),
             "recording_notice_audio": forms.ClearableFileInput(attrs={"accept": ".mp3,.wav"}),
             "callback_message_audio": forms.ClearableFileInput(attrs={"accept": ".mp3,.wav"}),

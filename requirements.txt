@@ -16,3 +16,6 @@ Pillow==11.*
 reportlab==5.0.*
 openpyxl==3.1.*
 anthropic==2.*
+faster-whisper==1.2.*
+# faster-whisper 1.2 reads audio in a way that av 19 no longer accepts.
+av==18.*

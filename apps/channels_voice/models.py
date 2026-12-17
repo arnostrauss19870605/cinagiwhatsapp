@@ -110,8 +110,6 @@ class VoiceChannel(WorkspaceScopedModel, TimeStampedModel):
     ring_seconds = models.PositiveSmallIntegerField(default=30)
     max_call_minutes = models.PositiveSmallIntegerField(default=60)
 
-    speech_region = models.CharField(max_length=40, default="southafricanorth", blank=True)
-    speech_key = EncryptedTextField(blank=True)
     speech_locales = models.CharField(max_length=120, default="en-ZA,af-ZA")
     agent_channel = models.PositiveSmallIntegerField(
         default=0, help_text="Which side of the recording is the agent (0 or 1). One test call settles it."
@@ -429,7 +427,7 @@ class CallTranscript(WorkspaceScopedModel, TimeStampedModel):
         FAILED = "failed", "Could not be written"
 
     call = models.ForeignKey(Call, on_delete=models.CASCADE, related_name="transcripts")
-    provider = models.CharField(max_length=20, default="azure")
+    provider = models.CharField(max_length=20, default="whisper")
     locale = models.CharField(max_length=40, blank=True)
     state = models.CharField(max_length=20, choices=State.choices, default=State.PENDING)
     segments = models.JSONField(default=list, blank=True)

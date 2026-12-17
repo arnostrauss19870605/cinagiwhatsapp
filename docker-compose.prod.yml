@@ -1,5 +1,11 @@
 # Production stack for a Linux host.  Usage:
 #   docker compose -f docker-compose.prod.yml up -d --build
+# One image for every service. The speech model for call transcripts is fetched while it is built.
+x-build: &build
+  context: .
+  args:
+    WHISPER_MODEL: ${WHISPER_MODEL:-small}
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -24,7 +30,7 @@ services:
     restart: unless-stopped
 
   web:
-    build: .
+    build: *build
     image: cinagi-wa:latest
     command: >
       sh -c "python manage.py migrate --noinput &&
@@ -42,7 +48,7 @@ services:
     restart: unless-stopped
 
   worker-webhooks:
-    build: .
+    build: *build
     image: cinagi-wa:latest
     command: celery -A config worker -Q webhooks -l info --concurrency 6
     env_file: .env
@@ -51,7 +57,7 @@ services:
     restart: unless-stopped
 
   worker:
-    build: .
+    build: *build
     image: cinagi-wa:latest
     command: celery -A config worker -Q default,outbound,ai,voice -l info --concurrency 4
     env_file: .env
@@ -60,7 +66,7 @@ services:
     restart: unless-stopped
 
   beat:
-    build: .
+    build: *build
     image: cinagi-wa:latest
     command: celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
     env_file: .env

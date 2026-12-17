@@ -1,19 +1,16 @@
-"""Turning a recording into a two-sided transcript with Azure AI Speech.
+"""Turning a recording into a two-sided transcript, on this server.
 
 The recording has the agent on one channel and the member on the other, so
-who said what comes from the channel, not from guessing at voices. Azure's
-fast transcription answers in one request and is asked for nothing else.
+who said what comes from the channel, not from guessing at voices. Each side
+is put through an open speech model (Whisper) that runs here: the recording
+is never sent anywhere to be transcribed.
 """
 
-import json
 import logging
 
-import requests
+from django.conf import settings
 
 logger = logging.getLogger(__name__)
-
-API_VERSION = "2024-11-15"
-TIMEOUT = 280
 
 
 class SpeechError(Exception):
@@ -22,63 +19,90 @@ class SpeechError(Exception):
         self.friendly = friendly or "The transcript could not be written."
 
 
-def transcribe(channel, audio_file, filename, mime):
+def transcribe(channel, audio_file):
     """Returns (segments, text, locale). `audio_file` is an open binary file."""
-    if not channel.speech_key or not channel.speech_region:
-        raise SpeechError("no speech key", "Transcription is not set up yet: the speech key is missing.")
-    locales = [code.strip() for code in (channel.speech_locales or "en-ZA").split(",") if code.strip()]
-    url = (f"https://{channel.speech_region}.api.cognitive.microsoft.com"
-           f"/speechtotext/transcriptions:transcribe?api-version={API_VERSION}")
-    definition = {"locales": locales, "channels": [0, 1], "profanityFilterMode": "None"}
     try:
-        response = requests.post(
-            url,
-            headers={"Ocp-Apim-Subscription-Key": channel.speech_key},
-            files={"audio": (filename, audio_file, mime),
-                   "definition": (None, json.dumps(definition), "application/json")},
-            timeout=TIMEOUT,
-        )
-    except requests.RequestException as exc:
-        raise SpeechError(f"azure unreachable: {exc.__class__.__name__}",
-                          f"We could not reach Azure Speech in \"{channel.speech_region}\". "
-                          "Check the region under Call settings.") from exc
-    if response.status_code in (401, 403):
-        raise SpeechError("azure refused the key", "Azure did not accept the speech key or region.")
-    if response.status_code == 404:
-        # Not every Azure region offers fast transcription, and that is the likeliest reason for a 404 here.
-        raise SpeechError("azure answered 404",
-                          f"Azure Speech in \"{channel.speech_region}\" does not seem to offer this kind of transcript. "
-                          "Use a Speech resource in a region that does, such as uksouth or westeurope.")
-    if response.status_code >= 400:
-        raise SpeechError(f"azure answered {response.status_code}: {response.text[:300]}",
-                          f"Azure Speech refused the recording ({response.status_code}){_reason(response)}")
+        from faster_whisper import WhisperModel
+        from faster_whisper.audio import decode_audio
+    except ImportError as exc:
+        raise SpeechError("faster-whisper is not installed",
+                          "Transcription is not installed on this server.") from exc
     try:
-        data = response.json()
-    except ValueError as exc:
-        raise SpeechError("azure answer was not JSON") from exc
-    return shape(data, channel.agent_channel)
-
-
-def _reason(response):
+        sides = decode_audio(audio_file, split_stereo=True)
+    except Exception as exc:
+        raise SpeechError(f"could not decode the recording: {exc.__class__.__name__}",
+                          "The recording could not be read, so no transcript was written.") from exc
+    model = _load(WhisperModel)
+    locales = languages(channel.speech_locales)
+    spoken = []
     try:
-        message = (response.json().get("error") or {}).get("message") or response.json().get("message") or ""
-    except (ValueError, AttributeError):
-        message = ""
-    message = str(message).strip()
-    return f": {message[:150]}" if message else "."
+        for side, audio in enumerate(sides):
+            if not len(audio):
+                continue
+            language = _language(model, audio, list(locales))
+            # Each side is silent while the other speaks. The voice filter skips those stretches, and
+            # not carrying text forward stops the model repeating itself across them.
+            heard, _ = model.transcribe(audio, language=language, vad_filter=True,
+                                        condition_on_previous_text=False)
+            for segment in heard:
+                spoken.append({"channel": side, "start": segment.start, "end": segment.end,
+                               "text": segment.text, "locale": locales[language]})
+    except SpeechError:
+        raise
+    except Exception as exc:
+        raise SpeechError(f"transcription failed: {exc.__class__.__name__}: {exc}") from exc
+    return shape(spoken, channel.agent_channel)
 
 
-def shape(data, agent_channel=0):
-    """Azure's phrases as our segments, in the order they were spoken."""
+def _load(model_class):
+    options = {"device": "cpu", "compute_type": "int8", "cpu_threads": settings.WHISPER_THREADS,
+               "download_root": settings.WHISPER_MODEL_DIR or None}
+    try:
+        # The image carries the model, so the usual case needs no internet at all.
+        return model_class(settings.WHISPER_MODEL, local_files_only=True, **options)
+    except Exception:
+        logger.info("speech model %s is not on this server yet; fetching it", settings.WHISPER_MODEL)
+    try:
+        return model_class(settings.WHISPER_MODEL, **options)
+    except Exception as exc:
+        raise SpeechError(f"could not load the speech model: {exc.__class__.__name__}: {exc}",
+                          "The speech model could not be loaded on this server.") from exc
+
+
+def languages(speech_locales):
+    """{"en": "en-ZA", "af": "af-ZA"} from "en-ZA,af-ZA": the model works in languages, we report locales."""
+    found = {}
+    for code in (speech_locales or "").split(","):
+        code = code.strip()
+        if code:
+            found.setdefault(code.split("-")[0].lower(), code)
+    return found or {"en": "en-ZA"}
+
+
+def _language(model, audio, allowed):
+    """The likeliest of the languages this number is set up for. The model is never left to pick
+    from every language it knows: on a short or noisy call it picks strange ones."""
+    if len(allowed) == 1:
+        return allowed[0]
+    try:
+        _, _, scores = model.detect_language(audio, vad_filter=True)
+    except Exception:
+        logger.warning("language detection failed; using %s", allowed[0], exc_info=True)
+        return allowed[0]
+    scores = dict(scores or [])
+    return max(allowed, key=lambda code: scores.get(code, 0.0))
+
+
+def shape(spoken, agent_channel=0):
+    """What was heard on each side as our segments, in the order it was spoken."""
     segments, found = [], []
-    for phrase in data.get("phrases") or []:
+    for phrase in spoken or []:
         text = str(phrase.get("text") or "").strip()
         if not text:
             continue
-        start = (phrase.get("offsetMilliseconds") or 0) / 1000
-        end = start + (phrase.get("durationMilliseconds") or 0) / 1000
         speaker = "agent" if int(phrase.get("channel") or 0) == int(agent_channel) else "member"
-        segments.append({"speaker": speaker, "start": round(start, 2), "end": round(end, 2), "text": text})
+        segments.append({"speaker": speaker, "start": round(float(phrase.get("start") or 0), 2),
+                         "end": round(float(phrase.get("end") or 0), 2), "text": text})
         if phrase.get("locale"):
             found.append(phrase["locale"])
     segments.sort(key=lambda s: s["start"])

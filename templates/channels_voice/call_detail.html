@@ -58,7 +58,7 @@
       <div class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
         <div class="flex items-center justify-between gap-3">
           <h2 class="text-base font-semibold text-slate-900">What was said</h2>
-          {% if recording and can_transcribe %}
+          {% if recording %}
             <form method="post" action="{% url 'voice:call_transcribe' call.pk %}">
               {% csrf_token %}<button class="text-xs text-[#0065A9] hover:underline">{% if transcript %}Write it again{% else %}Write the transcript{% endif %}</button>
             </form>
@@ -90,8 +90,6 @@
           <p class="mt-2 text-sm text-slate-500">The transcript is being written. Refresh in a minute.</p>
         {% elif transcript and transcript.state == 'failed' %}
           <p class="mt-2 text-sm text-rose-700">{{ transcript.error|default:"The transcript could not be written." }}</p>
-        {% elif not can_transcribe %}
-          <p class="mt-2 text-sm text-slate-500">Transcription is not set up yet.</p>
         {% else %}
           <p class="mt-2 text-sm text-slate-500">No transcript yet.</p>
         {% endif %}

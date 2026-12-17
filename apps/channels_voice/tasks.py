@@ -173,7 +173,9 @@ def tidy_twilio_call(call_id, reconciled=False):
 # -- transcripts ----------------------------------------------------------------
 
 
-@shared_task(name="apps.channels_voice.tasks.transcribe_call", ignore_result=True)
+# Transcribing runs on our own processor and a long call takes many minutes, far past the usual limit.
+@shared_task(name="apps.channels_voice.tasks.transcribe_call", ignore_result=True,
+             soft_time_limit=55 * 60, time_limit=60 * 60)
 def transcribe_call(call_id):
     from . import hooks, speech, summary
     from .calling import broadcast
@@ -183,7 +185,7 @@ def transcribe_call(call_id):
     if call is None or call.purged_at:
         return False
     channel, recording = call.channel, call.recording
-    if recording is None or not recording.file or not channel.speech_key:
+    if recording is None or not recording.file:
         return False
 
     transcript = call.transcripts.first() or CallTranscript(workspace=call.workspace, call=call)
@@ -191,8 +193,7 @@ def transcribe_call(call_id):
     transcript.save()
     try:
         with recording.file.open("rb") as audio:
-            segments, text, locale = speech.transcribe(
-                channel, audio, recording.file.name.rsplit("/", 1)[-1], recording.mime)
+            segments, text, locale = speech.transcribe(channel, audio)
     except speech.SpeechError as exc:
         transcript.state, transcript.error = CallTranscript.State.FAILED, exc.friendly[:255]
         transcript.save()

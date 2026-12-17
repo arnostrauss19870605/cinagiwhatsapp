@@ -40,6 +40,12 @@ PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 # of its own under Call settings.
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY").strip()
 ANTHROPIC_MODEL = env("ANTHROPIC_MODEL").strip() or "claude-opus-5-5"
+
+# Call transcripts are written on this server by an open speech model, so recordings never leave it.
+# A bigger model (medium, large-v3) hears better and is slower and hungrier for memory.
+WHISPER_MODEL = env("WHISPER_MODEL").strip() or "small"
+WHISPER_MODEL_DIR = env("WHISPER_MODEL_DIR").strip()
+WHISPER_THREADS = int(env("WHISPER_THREADS") or 4)
 CSRF_TRUSTED_ORIGINS = [
     origin
     for origin in [PUBLIC_BASE_URL] + env_list("CSRF_TRUSTED_ORIGINS")

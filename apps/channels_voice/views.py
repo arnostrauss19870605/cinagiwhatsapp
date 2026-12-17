@@ -81,9 +81,8 @@ def channel_edit(request, pk=None):
             saved.workspace = request.workspace
             saved.save()
             audit("voice_channel.saved", request=request, target=saved,
-                  fields=[f for f in form.changed_data if f not in ("api_key_secret", "auth_token",
-                                                                    "speech_key", "summary_api_key")],
-                  secrets_changed=[f for f in ("api_key_secret", "auth_token", "speech_key", "summary_api_key")
+                  fields=[f for f in form.changed_data if f not in ("api_key_secret", "auth_token", "summary_api_key")],
+                  secrets_changed=[f for f in ("api_key_secret", "auth_token", "summary_api_key")
                                    if request.POST.get(f)])
             flash.success(request, "Saved.")
             return redirect("voice:channel_edit", pk=saved.pk)
@@ -316,7 +315,6 @@ def call_detail(request, pk):
         "transcript": transcript,
         "may_supervise": request.membership.can_supervise,
         "outcome_choices": [(v, label) for v, label in Call.Outcome.choices if v in Call.AGENT_OUTCOMES],
-        "can_transcribe": bool(call.channel.speech_key),
     })
 
 
@@ -359,11 +357,9 @@ def call_transcribe(request, pk):
         raise PermissionDenied("You do not have permission to do that.")
     if call.recording is None:
         flash.error(request, "There is no recording to write a transcript from.")
-    elif not call.channel.speech_key:
-        flash.error(request, "Transcription is not set up yet: the speech key is missing.")
     else:
         tasks.enqueue(tasks.transcribe_call, str(call.pk))
-        flash.success(request, "The transcript is being written. It will appear here in a minute or two.")
+        flash.success(request, "The transcript is being written. It will appear here in a few minutes.")
     return redirect("voice:call", pk=pk)
 
 

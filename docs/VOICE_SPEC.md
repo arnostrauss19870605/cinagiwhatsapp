@@ -68,7 +68,7 @@ are:
 | 2. One transport class | `apps/channels_voice/transport/twilio_voice.py` is the only code that talks to `api.twilio.com`. |
 | 3. Comms guard in the transport | `OUTBOUND_COMMS_MODE` is checked when a call is placed: `suppress` refuses, test mode allows only the allow-listed numbers. |
 | 4. Webhooks answer 200 at once | Verify `X-Twilio-Signature`, record the event id (`ProcessedVoiceEvent`, unique on CallSid/RecordingSid + event), enqueue, return. TwiML requests are the exception: they must answer with TwiML, so they do only a database lookup. |
-| 5. Credentials in the database, encrypted | Twilio SIDs/secrets and the speech key are `EncryptedTextField`s on `VoiceChannel` (the speech and summary keys live there too), not settings. |
+| 5. Credentials in the database, encrypted | Twilio SIDs/secrets and the summary key are `EncryptedTextField`s on `VoiceChannel`, not settings. Transcription has no credentials: it runs on this server. |
 | 6. Realtime sends signals | Call state changes broadcast `{"event": "call.updated", "call_id": ...}`; the browser refetches the fragment. |
 | 7. Status only moves forward | `Call.advance_status` refuses to move `completed` back to `ringing`. |
 | 8. Plain language | "No answer", not "no-answer"; copy in `UiCopy` (§7.5). |
@@ -121,7 +121,7 @@ CallRecording (workspace)
   state (pending, fetched, failed, purged)
 
 CallTranscript (workspace)
-  call, provider ("azure"), locale, state (pending, done, failed)
+  call, provider ("whisper"), locale, state (pending, done, failed)
   segments (JSON: [{"speaker": "agent"|"member", "start": s, "end": s, "text": ...}])
   text, summary (nullable), error, completed_at
 
@@ -372,17 +372,20 @@ claims staff (Michelle, Dudu, Mandy) need accounts here with the same email as i
 ## 12. Recording and transcription
 
 1. Recording callback → queue `voice` task: fetch, check, store, delete at Twilio (§13).
-2. Queue `ai` task, from our stored copy: **Azure AI Speech, fast transcription**, dual-channel audio
-   → channel per speaker (agent / member), so no guessing who spoke. Locale `en-ZA`, with `af-ZA` as
-   the alternative language. Prefer region `southafricanorth`. *To confirm before building:* fast
-   transcription and channel handling for en-ZA/af-ZA in that region, that Azure keeps no copy of the
-   audio, and which channel Twilio puts the agent on (one test call settles it).
+2. Queue `ai` task, from our stored copy: **Whisper, run on this server** (`faster-whisper`, on the
+   processor). The recording is not sent anywhere to be transcribed. Each channel is transcribed on
+   its own → channel per speaker (agent / member), so no guessing who spoke. Each side is written in
+   whichever of the number's languages (`en-ZA`, `af-ZA`) it sounds most like. The model
+   (`WHISPER_MODEL`, default `small`) is fetched into the image when it is built; a bigger one hears
+   better and is slower. A transcript takes minutes, not seconds. *Still to settle:* how well it
+   hears Afrikaans and local accents on real calls, and which channel Twilio puts the agent on (one
+   test call settles it).
 3. Optional summary (`summarise_calls`): a short neutral summary with Claude. Instructions in the
    system prompt; the transcript passed as untrusted content between delimiters; no tools.
 4. Transcription never holds up the Twilio delete: it works from our copy and can be re-run at any
    time in the 5 years.
 
-Cost per call: Twilio minutes + recording (held for minutes) + Azure transcription per audio minute.
+Cost per call: Twilio minutes + recording (held for minutes). Transcription costs processor time on our own server and nothing per call.
 
 ## 13. Deleting from Twilio
 
@@ -460,7 +463,7 @@ the note. **How long:** 5 years from the end of the call (`delete_after`), per `
   call is recorded before it connects.
 - Recordings: private storage, Twilio copy deleted within minutes, access as in §14, every playback
   audited.
-- The 5-year period and the use of Twilio (US) and Azure as processors belong in the privacy notice.
+- The 5-year period and the use of Twilio (US) as a processor belong in the privacy notice.
 - Numbers masked in logs and audit (`+27 82 *** 4567`).
 - Twilio geo permissions stay South Africa only; Twilio's own transcription/AI stays off.
 - Transcripts are evidence, not instructions, wherever they are used by AI.
@@ -491,7 +494,7 @@ the note. **How long:** 5 years from the end of the call (`delete_after`), per `
    relative to the notice.
 3. Recording fetch/check/delete, call-log delete, sweeper, the "is Twilio empty?" line (§13).
 4. Storage, backups, integrity check, 5-year purge and hold (§14).
-5. Azure transcription, call card with player, wrap-up screen, follow-ups, Calls list (§7.4–7.6).
+5. Transcription, call card with player, wrap-up screen, follow-ups, Calls list (§7.4–7.6).
 6. Call-back message and no-answer WhatsApp (§8).
 7. API + outgoing webhooks. Claims portal change (§15) on its own `feat/` branch there.
 

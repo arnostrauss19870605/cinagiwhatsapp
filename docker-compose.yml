@@ -1,4 +1,10 @@
 # Development stack.  Start everything with:  docker compose up
+# One image for every service. The speech model for call transcripts is fetched while it is built.
+x-build: &build
+  context: .
+  args:
+    WHISPER_MODEL: ${WHISPER_MODEL:-small}
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -28,7 +34,7 @@ services:
       retries: 10
 
   web:
-    build: .
+    build: *build
     image: cinagi-wa:latest
     # Keep every continuation line at this exact indentation. In a YAML folded
     # scalar a more-indented line keeps its newline, which would split the
@@ -51,7 +57,7 @@ services:
 
   # Inbound webhooks get their own worker so a slow job never delays a customer message.
   worker-webhooks:
-    build: .
+    build: *build
     image: cinagi-wa:latest
     command: celery -A config worker -Q webhooks -l info --concurrency 4
     env_file: .env
@@ -63,7 +69,7 @@ services:
       postgres: {condition: service_healthy}
 
   worker:
-    build: .
+    build: *build
     image: cinagi-wa:latest
     command: celery -A config worker -Q default,outbound,ai,voice -l info --concurrency 2
     env_file: .env
@@ -75,7 +81,7 @@ services:
       postgres: {condition: service_healthy}
 
   beat:
-    build: .
+    build: *build
     image: cinagi-wa:latest
     command: celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
     env_file: .env

@@ -57,7 +57,7 @@ settings.MEDIA_ROOT = tempfile.mkdtemp(prefix='smoke-media-')  # recordings neve
 WorkspaceMembership.objects.filter(user=u, workspace=ws).update(can_make_calls=True, can_listen_to_calls=True)
 vc = VoiceChannel.objects.create(workspace=ws, display_name="Claims line", phone_number="+27870000000",
     twilio_account_sid="AC"+"0"*32, api_key_sid="SK"+"0"*32, api_key_secret="s", auth_token="t",
-    twiml_app_sid="AP"+"0"*32, speech_key="k", speech_region="southafricanorth")
+    twiml_app_sid="AP"+"0"*32)
 now = timezone.now()
 call1 = Call.objects.create(workspace=ws, channel=vc, contact=c, conversation=conv, agent=u, contact_name="Thandi",
     to_number="+27820000001", from_number=vc.phone_number, status="completed", answered_at=now, ended_at=now,
