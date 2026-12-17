@@ -171,7 +171,8 @@ class TokenTests(VoiceBase):
         claims = json.loads(base64.urlsafe_b64decode(pad(payload)))
         self.assertEqual(claims["grants"]["voice"], {"outgoing": {"application_sid": self.channel.twiml_app_sid}})
         self.assertNotIn("incoming", json.dumps(claims))
-        self.assertLessEqual(claims["exp"] - claims["iat"], 300)
+        self.assertEqual(claims["exp"] - claims["iat"],
+                         self.channel.ring_seconds + self.channel.max_call_minutes * 60 + 300)
         expected = hmac.new(b"key-secret", f"{header}.{payload}".encode(), hashlib.sha256).digest()
         self.assertEqual(base64.urlsafe_b64decode(pad(signature)), expected)
 

@@ -164,8 +164,9 @@ Rules that keep it safe:
 - The ticket is random, stored as a hash, single-use, valid for 2 minutes, bound to one agent. Its
   first use swaps it for a cookie tied to that one call, so refreshing the call window does not lose
   the call screen.
-- The Twilio access token lasts 5 minutes and has no incoming grant; the browser never registers to
-  receive calls. A call in progress carries on after the token expires.
+- The Twilio access token has no incoming grant; the browser never registers to receive calls. It
+  lasts as long as the longest call the number allows (ring time + `max_call_minutes` + 5 minutes):
+  a token that runs out mid-call cuts the browser's line to Twilio and the call with it.
 - One live call per agent at a time. A daily cap per agent (default 80 calls) and Twilio usage alerts
   catch runaway use.
 - South African numbers only; premium-rate numbers (090…) refused.

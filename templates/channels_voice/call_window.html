@@ -389,7 +389,11 @@ function softphone() {
           return;
         }
         live.device = new Twilio.Device(answer.token, {logLevel: 'error'});
-        live.device.on('error', function (error) { self.failed(error); });
+        live.device.on('error', function (error) {
+          // A token running out says nothing about the call that is already connected: leave it be.
+          if (self.stage === 'connected' && String(error && error.code) === '20104') { return; }
+          self.failed(error);
+        });
         var ready = Promise.resolve();
         if (self.micId) { ready = live.device.audio.setInputDevice(self.micId).catch(function () {}); }
         return ready.then(function () {

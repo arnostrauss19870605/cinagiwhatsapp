@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 API = "https://api.twilio.com/2010-04-01"
 TIMEOUT = 30
 DOWNLOAD_TIMEOUT = 240
-TOKEN_SECONDS = 300
+TOKEN_SPARE_SECONDS = 300
 
 
 class VoiceTransportError(Exception):
@@ -61,13 +61,16 @@ class TwilioVoice:
 
     # -- the browser's token -------------------------------------------------
 
-    def access_token(self, identity, ttl=TOKEN_SECONDS):
+    def access_token(self, identity):
         """A token that lets one browser place calls through our TwiML app, and nothing else.
 
-        It carries no incoming grant: a browser holding it cannot be rung.
+        It carries no incoming grant: a browser holding it cannot be rung. It lasts as long as the
+        longest call this number allows, because Twilio cuts the browser's line to it when the token
+        runs out, and that ends a call in progress.
         """
         channel = self.channel
         now = int(time.time())
+        ttl = (channel.ring_seconds or 30) + (channel.max_call_minutes or 60) * 60 + TOKEN_SPARE_SECONDS
         header = {"typ": "JWT", "alg": "HS256", "cty": "twilio-fpa;v=1"}
         payload = {
             "jti": f"{channel.api_key_sid}-{now}",
